@@ -16,6 +16,7 @@ async function api(path, o = {}) {
 }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
 const artist = slug => (S.D.artists || []).find(a => a.slug === slug);
+const plain = t => String(t || "").replace(/<a?:(\w+):\d+>/g, "").replace(/<[#@][&!]?\d+>/g, "").replace(/^-# /gm, "").replace(/\|\|[\s\S]*?\|\|/g, "").replace(/[*_~`>#|]/g, "").replace(/[ \t]+/g, " ").trim();
 const isStaff = a => a.kind === "staff" || /\b(ceo|founder|co-founder|producer|director|manager|secretary|staff|executive|chairman|president|officer)\b/i.test(a.position || "");
 const artistsOnly = () => (S.D.artists || []).filter(a => !a.hidden && !isStaff(a)), staffOnly = () => (S.D.artists || []).filter(a => !a.hidden && isStaff(a));
 const space = id => (S.D.spaces || []).find(s => s.id === id);
@@ -122,8 +123,8 @@ async function sideCol(el) {
   el.innerHTML = `<div id="livebox"></div><div class="panel upcoming"><h2 class="h">Releases</h2><div class="upc" id="upc"><span class="sub">Loading…</span></div></div>
     <div class="panel syncnote-p"><p class="syncnote" style="margin:0"><b>Synced with Discord.</b> Posts in VIVID's Weverse, live, release and notice channels appear here as they're sent.</p></div>`;
   try { const r = await api("/live"); if (r.live) { const a = artist(r.live.artist);
-    $("#livebox", el).innerHTML = `<div class="livecard"><div class="eyebrow"><i class="dot"></i>Live now</div><h3>${esc(a ? a.name : r.live.author)} is live</h3><p>${esc((r.live.text || "").slice(0, 90))}</p><a class="btn silver" href="#/live">Join the live</a></div>`; } } catch {}
-  try { const r = await api("/feed?section=release&limit=4"); $("#upc", el).innerHTML = r.posts.length ? r.posts.map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(p.title || (p.text || "").split("\n")[0].replace(/[*_|>]/g, "").slice(0, 50) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing out yet.</span>`; } catch { $("#upc", el).innerHTML = `<span class="sub">Couldn't load releases.</span>`; }
+    $("#livebox", el).innerHTML = `<div class="livecard"><div class="eyebrow"><i class="dot"></i>Live now</div><h3>${esc(a ? a.name : r.live.author)} is live</h3><p>${esc(plain(r.live.text).slice(0, 90))}</p><a class="btn silver" href="#/live">Join the live</a></div>`; } } catch {}
+  try { const r = await api("/feed?section=release&limit=4"); $("#upc", el).innerHTML = r.posts.length ? r.posts.map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(plain(p.title || (p.text || "").split("\n").find(l => plain(l)) || "").slice(0, 50) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing out yet.</span>`; } catch { $("#upc", el).innerHTML = `<span class="sub">Couldn't load releases.</span>`; }
 }
 
 // ---------------------------------------------------------------- pages
@@ -131,9 +132,9 @@ async function pgHome() {
   const [n, wv, rel, live] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=6").catch(() => ({posts: []})),
     api("/feed?section=release&limit=6").catch(() => ({posts: []})), api("/live").catch(() => ({live: null}))]);
   const top = n.posts[0], comms = (S.D.spaces || []).filter(s => s.section === "weverse"), people = [...artistsOnly(), ...staffOnly()];
-  const firstLine = p => (p.title || (p.text || "").split("\n").find(l => l.trim()) || "").replace(/[*_|>#`]/g, "").replace(/<a?:\w+:\d+>/g, "").trim();
+  const firstLine = p => plain(p.title || (p.text || "").split("\n").find(l => plain(l)) || "");
   const slides = [
-    top && {eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").replace(/[*_|>#`]/g, "").replace(/<a?:\w+:\d+>/g, "").split("\n").filter(Boolean).slice(top.title ? 0 : 1).join(" ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]},
+    top && {eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").split("\n").map(plain).filter(Boolean).slice(top.title ? 0 : 1).join(" · ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]},
     rel.posts[0] && {eyebrow: "New release", title: firstLine(rel.posts[0]).slice(0, 70), text: rel.posts[0].author, href: `#/p/${rel.posts[0].id}`, cta: "See the release", img: rel.posts[0].media[0]},
     {eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server. Sign in with Discord to join in.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord"},
   ].filter(Boolean);
@@ -142,7 +143,7 @@ async function pgHome() {
         <div class="acts"><a class="btn silver" href="${esc(x.href)}">${esc(x.cta)}</a>${i === 0 && S.D.discord ? `<a class="btn line" href="${esc(S.D.discord)}" target="_blank" rel="noopener">Join the Discord</a>` : ""}</div></div></div>`).join("")}</div>
       <img class="hero-img" src="${esc(slides[0].img || "vivid-ent.jpg")}" alt="" id="hhi">
       ${slides.length > 1 ? `<div class="hh-dots" role="tablist" aria-label="Featured">${slides.map((x, i) => `<button type="button" role="tab" aria-label="${esc(x.eyebrow)}" aria-selected="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</div></section>
-    ${live.live ? `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(live.live.artist) || {}).name || live.live.author)} is live</b><span>${esc((live.live.text || "").slice(0, 80))}</span><em>Join</em></a>` : ""}
+    ${live.live ? `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(live.live.artist) || {}).name || live.live.author)} is live</b><span>${esc(plain(live.live.text).slice(0, 80))}</span><em>Join</em></a>` : ""}
     <section class="hsec"><div class="hsec-h"><h2 class="h">Communities</h2><a href="#/artists">See all</a></div>
       ${comms.length ? `<div class="hrow">${comms.map(s => `<a class="comm" href="#/s/${esc(s.id)}"><span class="comm-ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</span><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></a>`).join("")}</div>`
         : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`}</section>
