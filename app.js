@@ -207,7 +207,7 @@ const SITE_DEFAULT = {v: 2,
     light: {bg: "#F7F1F4", card: "#FFFFFF", ink: "#24101A"}, dark: {bg: "#170A11", card: "#22121B", ink: "#F4EAF0"}},
   nav: NAV.map(([id, label]) => ({id, label, on: true})),
   bar: {on: false, text: "", link: ""},
-  eng: {auto: true, artist: "solid", fan: "", official: "popular"},
+  eng: {auto: true, follow: true, artist: "solid", fan: "", official: "popular"},
   banner: {interval: 6, height: "m", slides: [{id: "s1", kind: "notice", on: true}, {id: "s2", kind: "release", on: true}, {id: "s3", kind: "welcome", on: true}]},
   sections: ["hero", "live", "featured", "comms", "latest", "relnot", "people"].map(id => ({id, on: true, size: "m"})),
   featured: []};
@@ -491,6 +491,8 @@ function edTabHtml(t, d) {
   const TIER_OPTS = [["flop", "Flop"], ["mediocre", "Mediocre"], ["solid", "Solid"], ["popular", "Popular"], ["viral", "Viral"]];
   if (t === "eng") return `<p class="note">Gives new posts made-up likes, comments, views and reposts, plus a few comments from invented fans. The numbers climb over the first hours like a real post. Staff can change any post's numbers from the post itself.</p>
     ${fld("Add numbers to new posts automatically", "eng.auto", d.eng.auto, {type: "check"})}
+    ${fld("Give profiles made-up followers and following", "eng.follow", d.eng.follow, {type: "check"})}
+    <p class="note">Profiles use the same levels: artists get the artist level, fan accounts the fan level. Staff can change any profile's numbers on the profile itself.</p>
     <div class="g2">${fld("Artist posts", "eng.artist", d.eng.artist, {type: "select", opts: TIER_OPTS})}${fld("VIVID, owner and staff posts", "eng.official", d.eng.official, {type: "select", opts: TIER_OPTS})}</div>
     ${fld("Fan account posts", "eng.fan", d.eng.fan, {type: "select", opts: [["", "Mostly flop, sometimes mediocre"], ...TIER_OPTS]})}
     <p class="note">Artists with more fans get bigger numbers at the same level. Save first, then:</p>
@@ -675,7 +677,9 @@ async function pgUser(id, q) {
       ${r.bio ? `<p class="prof-bio">${md(r.bio)}</p>` : ""}${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener" class="prof-link">${esc(r.link.replace(/^https?:\/\//, ""))}</a>` : ""}
       <div class="prof-stats"><span><b>${fmtN(r.posts)}</b> posts</span><span><b id="folc">${fmtN(r.followers)}</b> followers</span><span><b>${fmtN(r.following)}</b> following</span></div></div>
     <div class="tabs"><a class="tab${cur ? "" : " on"}" href="#/u/${encodeURIComponent(id)}">All</a>${plats.map(s => `<a class="tab${cur === s.platform ? " on" : ""}" href="#/u/${encodeURIComponent(id)}?on=${esc(s.platform)}">${esc(PLAT[s.platform])}</a>`).join("")}</div>
+    ${r.fol ? `<section class="panel eng-box" id="folb"></section>` : ""}
     <div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></div>`;
+  if (r.fol) folPanel(r);
   const sp = plats.find(s => s.platform === cur);
   feedInto($("#feed"), sp ? {acct: id, space: sp.id} : {acct: id}, `<b>No posts yet</b>${esc(r.name)} hasn't posted${cur ? " on " + esc(PLAT[cur]) : ""}.`);
   $("#fol") && ($("#fol").onclick = async e => { if (!S.me) return toast("Sign in with Discord to follow.");
@@ -779,6 +783,22 @@ async function pgPost(id) {
     catch (err) { toast(err.message); } b.disabled = false; };
   $("#cmts").onclick = async e => { const x = e.target.closest("[data-rmc]"); if (!x || !confirm("Remove this comment?")) return;
     try { await api("/remove", {method: "POST", body: JSON.stringify({type: "comment", id: x.dataset.rmc})}); x.closest(".cmt").remove(); } catch (err) { toast(err.message); } };
+}
+function folPanel(r) {
+  const box = $("#folb"), T = [["flop", "Flop"], ["mediocre", "Mediocre"], ["solid", "Solid"], ["popular", "Popular"], ["viral", "Viral"]];
+  const paint = () => { const f = r.fol;
+    box.innerHTML = `<div class="row" style="justify-content:space-between"><h2 class="h" style="margin:0">Followers and following</h2><label class="eng-sw"><input type="checkbox" id="fon"${f.on ? " checked" : ""}> Show made-up numbers</label></div>
+      <p class="note">Staff only. ${f.auto ? "Set automatically from the default level." : `Level: <b>${esc((T.find(t => t[0] === f.tier) || ["", "Custom"])[1])}</b>.`} Real follows on HUE are added on top.</p>
+      <div class="row eng-tiers">${T.map(([k, l]) => `<button type="button" class="btn ghost sm${f.tier === k && !f.auto ? " on" : ""}" data-fgen="${k}">${l}</button>`).join("")}</div>
+      <div class="eng-grid" style="grid-template-columns:1fr 1fr"><label class="eng-n"><span>Followers</span><input class="inp" type="number" min="0" id="ffo" value="${+f.followers || 0}"></label><label class="eng-n"><span>Following</span><input class="inp" type="number" min="0" id="ffg" value="${+f.following || 0}"></label></div>
+      <div class="row" style="justify-content:space-between">${f.auto ? "<span></span>" : `<button type="button" class="lnk" id="fauto">Go back to automatic</button>`}<button type="button" class="btn sm" id="fsave">Save</button></div>`; };
+  const send = async body => { try { const x = await api("/eng/acct", {method: "POST", body: JSON.stringify({id: r.id, ...body})}); Object.assign(r, x.account); r.fol = x.account.fol;
+      $("#folc").textContent = fmtN(r.followers); const st = $$(".prof-stats b"); if (st[2]) st[2].textContent = fmtN(r.following); paint(); toast("Saved."); } catch (err) { toast(err.message); } };
+  box.onclick = e => { const g = e.target.closest("[data-fgen]"); if (g) return send({action: "gen", tier: g.dataset.fgen});
+    if (e.target.id === "fsave") return send({action: "set", on: $("#fon").checked, followers: +$("#ffo").value, following: +$("#ffg").value});
+    if (e.target.id === "fauto") return send({action: "auto"}); };
+  box.onchange = e => { if (e.target.id === "fon") send({action: "set", on: e.target.checked}); };
+  paint();
 }
 function engPanel(p) {
   const box = $("#engb"); let e = p.eng ? JSON.parse(JSON.stringify(p.eng)) : null;
