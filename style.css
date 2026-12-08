@@ -514,3 +514,7 @@ a.tab{display:inline-flex;align-items:center;text-decoration:none}
 .sx-menu>div a,.sx-menu>div button{display:block;text-align:left;padding:9px 10px;border-radius:8px;background:none;border:0;font:inherit;font-size:14px;color:inherit;cursor:pointer;text-decoration:none}
 .sx-menu>div a:hover,.sx-menu>div button:hover{background:var(--chip)}.sx-menu .rm{color:#d12f4b}
 .tt-cap .sx-menu{display:inline-block;margin-left:6px}.sx-dc+.sx-menu{margin-left:8px}
+.bn-prev{position:relative;overflow:hidden;border-radius:12px;margin:2px 0 12px;pointer-events:none;background:var(--chip);min-height:40px}
+.bn-prev-in{position:absolute;left:0;top:0;transform-origin:0 0}
+.bn-prev-in .bn{margin:0!important;width:1200px!important;max-width:none!important}
+.bn-prev-in .bn-side{display:block!important}

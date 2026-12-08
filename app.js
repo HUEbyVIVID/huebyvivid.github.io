@@ -450,7 +450,7 @@ const ED_TABS = [["banner", "Banners"], ["home", "Home sections"], ["featured", 
 function edTabHtml(t, d) {
   if (t === "banner") return `<p class="note">These swipe across the top of Home. Pick what each one shows: your own text and picture, or something live from HUE. Text you type overrides what's pulled in automatically.</p>
     <div class="g2">${fld("Change every (seconds)", "banner.interval", d.banner.interval, {type: "range", min: 3, max: 15, step: 1, show: v => v + "s"})}${fld("Height", "banner.height", d.banner.height, {type: "select", opts: [["s", "Short"], ["m", "Medium"], ["l", "Tall"], ["xl", "Full screen"]]})}</div>
-    ${d.banner.slides.map((x, i) => `<fieldset class="slide-ed${x.on === false ? " off" : ""}"><legend>Banner ${i + 1}${x.on === false ? " (hidden)" : ""}</legend>
+    ${d.banner.slides.map((x, i) => `<fieldset class="slide-ed${x.on === false ? " off" : ""}"><legend>Banner ${i + 1}${x.on === false ? " (hidden)" : ""}</legend><div class="bn-prev" data-pv="${i}" aria-label="Preview of banner ${i + 1}"></div>
       <div class="row ed-mini"><button type="button" data-sl="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-sl="down" data-i="${i}"${i < d.banner.slides.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button><button type="button" data-sl="toggle" data-i="${i}">${x.on === false ? "Show" : "Hide"}</button><button type="button" data-sl="del" data-i="${i}">Delete</button></div>
       <div class="g2">${fld("Shows", `banner.slides.${i}.kind`, x.kind, {type: "select", opts: KIND_OPTS})}${["artist", "space"].includes(x.kind) ? fld("Which one", `banner.slides.${i}.ref`, x.ref, {type: "select", opts: [["", "Pick…"], ...pickOpts(x.kind)]}) : x.kind === "post" ? fld("Post link or ID", `banner.slides.${i}.ref`, x.ref, {ph: "Use “Put in the banner” on a post"}) : "<span></span>"}</div>
       ${fld("Small line above the headline", `banner.slides.${i}.eyebrow`, x.eyebrow, {max: 80, ph: x.kind === "custom" ? "" : "Leave empty to use the automatic one"})}
@@ -517,7 +517,11 @@ function openEditor(focus) {
       <div class="edtabs" role="tablist">${ED_TABS.map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.edTab === k}">${v}</button>`).join("")}</div>
       <div class="drawer-body">${edTabHtml(S.edTab, d)}</div></div>`;
     el.querySelector(".drawer-body").scrollTop = keep;
+    requestAnimationFrame(() => prevs());
   };
+  const PW = 1200, prevs = () => $$(".bn-prev", el).forEach(box => { const i = +box.dataset.pv, x = d.banner.slides[i]; if (!x) return;
+    box.innerHTML = `<div class="bn-prev-in" style="width:${PW}px">${bannerHtml({banner: {...d.banner, slides: [{...x, on: true}]}}) || ""}</div>`;
+    const k = box.clientWidth / PW, inn = box.firstElementChild; inn.style.transform = `scale(${k})`; box.style.height = Math.round(inn.offsetHeight * k) + "px"; });
   const refresh = () => { clearTimeout(openEditor.t); openEditor.t = setTimeout(() => {      // redraw the page behind without disturbing typing
     const body = el.querySelector(".drawer-body"), top = body ? body.scrollTop : 0, f = document.activeElement, inEl = f && el.contains(f);
     const s0 = inEl && "selectionStart" in f ? [f.selectionStart, f.selectionEnd] : null, path = inEl ? f.dataset.path : null;
@@ -540,6 +544,7 @@ function openEditor(focus) {
     if (t.type === "range") t.previousElementSibling && (t.previousElementSibling.textContent = p === "look.scale" ? Math.round(v * 100) + "%" : p === "banner.interval" ? v + "s" : v + (t.dataset.u ?? "px"));
     if (t.type === "color") t.nextElementSibling.textContent = v;
     if (/\.(kind|bg)$/.test(p)) { paint(); }
+    else if (/^banner\./.test(p)) { clearTimeout(openEditor.pv); openEditor.pv = setTimeout(prevs, 120); }
     refresh();
   });
   el.addEventListener("change", async e => {
