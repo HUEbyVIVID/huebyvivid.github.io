@@ -518,7 +518,15 @@ function openEditor(focus) {
       <div class="drawer-body">${edTabHtml(S.edTab, d)}</div></div>`;
     el.querySelector(".drawer-body").scrollTop = keep;
   };
-  const refresh = () => { clearTimeout(openEditor.t); openEditor.t = setTimeout(() => { renderHome(); document.body.appendChild(el); }, 200); };
+  const refresh = () => { clearTimeout(openEditor.t); openEditor.t = setTimeout(() => {      // redraw the page behind without disturbing typing
+    const body = el.querySelector(".drawer-body"), top = body ? body.scrollTop : 0, f = document.activeElement, inEl = f && el.contains(f);
+    const s0 = inEl && "selectionStart" in f ? [f.selectionStart, f.selectionEnd] : null, path = inEl ? f.dataset.path : null;
+    renderHome();
+    if (!el.isConnected) document.body.appendChild(el);
+    const b2 = el.querySelector(".drawer-body"); if (b2) b2.scrollTop = top;
+    if (inEl && document.activeElement !== f) { const g = f.isConnected ? f : path && el.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      if (g) { g.focus({preventScroll: true}); try { s0 && g.setSelectionRange(s0[0], s0[1]); } catch {} } }
+  }, 350); };
   paint(); document.body.appendChild(el);
   if (focus === "add") el.querySelector("#addsec")?.scrollIntoView();
   else if (S.edFocus) { el.querySelector("#sec-" + CSS.escape(S.edFocus))?.scrollIntoView(); S.edFocus = null; }
