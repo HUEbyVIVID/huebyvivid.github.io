@@ -36,6 +36,7 @@ function md(t) {
   h = h.replace(/\*\*([\s\S]+?)\*\*/g, "<b>$1</b>").replace(/__([\s\S]+?)__/g, "<u>$1</u>").replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/g, "$1<i>$2</i>")
     .replace(/(^|\W)_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>").replace(/~~([\s\S]+?)~~/g, "<s>$1</s>");
   h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  h = h.split("\n").map(l => /^#{1,3} /.test(l) ? `<b class="mdh">${l.replace(/^#{1,3} /, "")}</b>` : l).join("\n");
   h = h.split("\n").map(l => l.startsWith("&gt; ") ? `<blockquote>${l.slice(5)}</blockquote>` : l).join("\n").replace(/<\/blockquote>\n<blockquote>/g, "<br>");
   return h.replace(/\n/g, "<br>");
 }
