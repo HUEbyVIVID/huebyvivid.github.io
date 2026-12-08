@@ -613,12 +613,43 @@ async function pgUser(id, q) {
     try { const x = await api("/follow", {method: "POST", body: JSON.stringify({target: id, as: activeAs()})}); e.target.textContent = x.isFollowing ? "Following" : "Follow"; e.target.classList.toggle("ghost", x.isFollowing); $("#folc").textContent = fmtN(x.followers); toast(x.isFollowing ? `${asLabel(activeAs())} now follows ${r.name}.` : "Unfollowed."); }
     catch (err) { toast(err.message); } });
 }
+// crop a picture before uploading: drag to move, slider to zoom. -> Blob (or null if cancelled)
+function cropPic(file, ratio, outW) {
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onerror = () => { URL.revokeObjectURL(url); toast("That picture couldn't be opened."); res(null); };
+    img.onload = () => {
+      const W = Math.min(520, innerWidth - 48), H = Math.round(W / ratio), s0 = Math.max(W / img.width, H / img.height);
+      let z = 1, ox = (W - img.width * s0) / 2, oy = (H - img.height * s0) / 2;
+      const el = document.createElement("div"); el.className = "drawer crop"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Crop picture");
+      el.innerHTML = `<div class="crop-in"><h2 class="h">Crop</h2><p class="note">Drag the picture to move it. Use the slider to zoom.</p>
+        <div class="crop-box${ratio === 1 ? " round" : ""}" style="width:${W}px;height:${H}px"><img src="${url}" alt="" draggable="false"></div>
+        <label>Zoom<input type="range" min="1" max="4" step="0.01" value="1" id="cz"></label>
+        <div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn ghost sm" id="cx">Cancel</button><button type="button" class="btn sm" id="cok">Use this picture</button></div></div>`;
+      document.body.appendChild(el);
+      const im = el.querySelector("img"), box = el.querySelector(".crop-box");
+      const draw = () => { const s = s0 * z; ox = Math.min(0, Math.max(W - img.width * s, ox)); oy = Math.min(0, Math.max(H - img.height * s, oy));
+        im.style.width = img.width * s + "px"; im.style.height = img.height * s + "px"; im.style.transform = `translate(${ox}px, ${oy}px)`; };
+      draw();
+      let p0 = null;
+      box.onpointerdown = e => { p0 = [e.clientX - ox, e.clientY - oy]; box.setPointerCapture(e.pointerId); };
+      box.onpointermove = e => { if (!p0) return; ox = e.clientX - p0[0]; oy = e.clientY - p0[1]; draw(); };
+      box.onpointerup = box.onpointercancel = () => { p0 = null; };
+      el.querySelector("#cz").oninput = e => { const nz = +e.target.value, k = nz / z; ox = W / 2 - (W / 2 - ox) * k; oy = H / 2 - (H / 2 - oy) * k; z = nz; draw(); };
+      const done = v => { el.remove(); URL.revokeObjectURL(url); res(v); };
+      el.querySelector("#cx").onclick = () => done(null);
+      el.querySelector("#cok").onclick = () => { const s = s0 * z, c = document.createElement("canvas"); c.width = outW; c.height = Math.round(outW / ratio);
+        c.getContext("2d").drawImage(img, -ox / s, -oy / s, W / s, H / s, 0, 0, c.width, c.height); c.toBlob(b => done(b), "image/jpeg", .9); };
+    };
+    img.src = url;
+  });
+}
 async function pgAccounts(q) {
   if (!S.me) { app.innerHTML = `<div class="panel empty" style="max-width:560px"><b>Sign in to manage accounts</b><div style="margin-top:14px"><a class="btn" href="#/signin">Sign in with Discord</a></div></div>`; return; }
   const list = (await api("/accounts")).accounts, open = q.get("edit") || "";
-  const form = a => `<form class="acct-form" data-id="${esc(a.id)}" data-av="${esc(a.kind === "fan" ? a.avatar : "")}" data-ban="${esc(a.banner || "")}">
+  const form = a => `<form class="acct-form" data-id="${esc(a.id)}" data-av="${esc(a.avatarSet || "")}" data-ban="${esc(a.banner || "")}">
       <div class="prof-ban sm" ${a.banner ? `style="background-image:url('${esc(a.banner)}')"` : ""}><label class="btn ghost sm upl">Change banner<input type="file" accept="image/*" data-pic="ban" hidden></label></div>
-      <div class="row" style="margin-top:10px">${av(a.name || "?", a.avatar, "prof-av sm")}${a.kind === "fan" ? `<label class="btn ghost sm upl">Change picture<input type="file" accept="image/*" data-pic="av" hidden></label>` : `<span class="note">Picture and name come from the OC's profile in the server.</span>`}</div>
+      <div class="row" style="margin-top:10px">${av(a.name || "?", a.avatar, "prof-av sm")}<label class="btn ghost sm upl">Change picture<input type="file" accept="image/*" data-pic="av" hidden></label>${a.kind === "oc" && a.avatarSet ? `<button type="button" class="lnk" data-reset-av>Use the server picture</button>` : ""}</div>
       <div class="g2">${a.kind === "fan" ? `<label>Name<input class="inp" name="name" maxlength="40" value="${esc(a.name)}" required></label>` : ""}<label>@handle<input class="inp" name="handle" maxlength="24" value="${esc(a.handle || "")}" placeholder="letters, numbers, _ and ."></label></div>
       <label>Bio<textarea class="inp" name="bio" maxlength="300" rows="3">${esc(a.bio || "")}</textarea></label>
       <label>Link<input class="inp" name="link" value="${esc(a.link || "")}" placeholder="https://…"></label>
@@ -631,11 +662,13 @@ async function pgAccounts(q) {
     ${list.filter(a => a.kind === "oc").map(card).join("")}${fans.map(card).join("")}
     ${fans.length < 6 ? `<details class="panel acct" id="newacct"><summary><span class="av" style="background:var(--wine)">+</span><span><b>New fan account</b><small>${6 - fans.length} left</small></span></summary>${form({id: "", kind: "fan", name: "", handle: "", auto: true})}</details>` : ""}</div>`;
   app.onchange = async e => { const t = e.target; if (!t.dataset.pic) return; const f = t.closest("form");
-    try { const url = await uploadPic(t.files[0]); if (t.dataset.pic === "av") { f.dataset.av = url; f.querySelector(".prof-av").innerHTML = `<img src="${esc(url)}" alt="">`; } else { f.dataset.ban = url; f.querySelector(".prof-ban").style.backgroundImage = `url('${url}')`; } } catch (err) { toast(err.message); } };
+    try { const blob = await cropPic(t.files[0], t.dataset.pic === "av" ? 1 : 3, t.dataset.pic === "av" ? 512 : 1500); t.value = ""; if (!blob) return;
+      const url = await uploadPic(blob); if (t.dataset.pic === "av") { f.dataset.av = url; f.querySelector(".prof-av").innerHTML = `<img src="${esc(url)}" alt="">`; } else { f.dataset.ban = url; f.querySelector(".prof-ban").style.backgroundImage = `url('${url}')`; } } catch (err) { toast(err.message); } };
   app.onsubmit = async e => { const f = e.target.closest(".acct-form"); if (!f) return; e.preventDefault(); const d = new FormData(f);
     try { await api("/account", {method: "POST", body: JSON.stringify({id: f.dataset.id, name: d.get("name") || "", handle: d.get("handle") || "", bio: d.get("bio"), link: d.get("link"), avatar: f.dataset.av, banner: f.dataset.ban, auto: f.querySelector("[name=auto]") ? !!d.get("auto") : true})});
       S.me = await api("/me"); toast("Saved."); pgAccounts(new URLSearchParams()); } catch (err) { f.querySelector(".err").textContent = err.message; } };
-  app.onclick = async e => { const x = e.target.closest("[data-del]"); if (!x || !confirm("Delete this fan account? Its posts stay.")) return;
+  app.onclick = async e => { const rs = e.target.closest("[data-reset-av]"); if (rs) { rs.closest("form").dataset.av = ""; rs.textContent = "Will use the server picture after you save"; return; }
+    const x = e.target.closest("[data-del]"); if (!x || !confirm("Delete this fan account? Its posts stay.")) return;
     try { await api("/account/delete", {method: "POST", body: JSON.stringify({id: x.closest("form").dataset.id})}); S.me = await api("/me"); pgAccounts(new URLSearchParams()); } catch (err) { toast(err.message); } };
 }
 function pgMessages() {
