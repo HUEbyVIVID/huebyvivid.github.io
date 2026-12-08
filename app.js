@@ -17,6 +17,8 @@ async function api(path, o = {}) {
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
 const artist = slug => (S.D.artists || []).find(a => a.slug === slug);
 const plain = t => String(t || "").replace(/<a?:(\w+):\d+>/g, "").replace(/<[#@][&!]?\d+>/g, "").replace(/^-# /gm, "").replace(/\|\|[\s\S]*?\|\|/g, "").replace(/[*_~`>#|]/g, "").replace(/[ \t]+/g, " ").trim();
+const PLAT = {instagram: "Instagram", twitter: "Twitter", tiktok: "TikTok", youtube: "YouTube"};
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
 const isStaff = a => a.kind === "staff" || /\b(ceo|founder|co-founder|producer|director|manager|secretary|staff|executive|chairman|president|officer)\b/i.test(a.position || "");
 const artistsOnly = () => (S.D.artists || []).filter(a => !a.hidden && !isStaff(a)), staffOnly = () => (S.D.artists || []).filter(a => !a.hidden && isStaff(a));
 const space = id => (S.D.spaces || []).find(s => s.id === id);
@@ -53,11 +55,11 @@ const ICON = {heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0
 function postCard(p, full = false) {
   const a = p.artist && artist(p.artist), sp = space(p.space);
   const role = a ? (a.position || "") : ({fan: "Fan", owner: "Owner", staff: "Staff", official: "Official"}[p.kind] || "");
-  const where = p.section === "weverse" && sp ? spaceName(sp) : p.section === "notice" ? "VIVID Notice" : p.section === "release" ? "Release" : p.section === "live" ? "Live" : "";
+  const where = p.section === "weverse" && sp ? spaceName(sp) : p.section === "notice" ? "VIVID Notice" : p.section === "release" ? "Release" : p.section === "live" ? "Live" : p.section === "sns" && sp ? PLAT[sp.platform] || "Social" : "";
   const name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
   const m = p.media || [];
   const text = p.text || "", tr = text.match(/\n*\|\|([\s\S]+)\|\|\s*$/), body = tr && /translat/i.test(text.slice(Math.max(0, tr.index - 40), tr.index + 2)) ? text.slice(0, tr.index) : text;
-  return `<article class="post${p.section === "notice" ? " notice" : ""}" data-id="${esc(p.id)}"><div class="post-in">
+  return `<article class="post${p.section === "notice" ? " notice" : ""}${p.section === "sns" && sp ? " sns sns-" + esc(sp.platform) : ""}" data-id="${esc(p.id)}"><div class="post-in">
     <div class="post-hd">${a ? `<a href="#/a/${esc(a.slug)}" tabindex="-1">${av(name, img)}</a>` : av(name, img)}
       <div class="who2"><div>${a ? `<a href="#/a/${esc(a.slug)}" style="color:inherit;text-decoration:none"><b>${esc(name)}</b></a>` : `<b>${esc(name)}</b>`} ${role ? `<span class="role">· ${esc(role)}</span>` : ""}</div>
         <div class="meta">${where ? (sp && p.section === "weverse" ? `<a href="#/s/${esc(sp.id)}" style="color:inherit">${esc(where)}</a>` : esc(where)) + " · " : ""}${ago(p.ts)}${p.edited ? " · edited" : ""}</div></div>
@@ -133,7 +135,7 @@ async function sideCol(el) {
 const SECTIONS = {hero: "Banners", live: "Live bar", featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
 const CUSTOM_TYPES = {text: "Text block", image: "Picture banner", links: "Buttons and links", picks: "Picked items"};
 const TITLES = {featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
-const NAV = [["home", "Home", "#/"], ["feed", "Feed", "#/feed"], ["artists", "Artists", "#/artists"], ["releases", "Releases", "#/releases"], ["notices", "Notices", "#/notices"], ["live", "Live", "#/live"]];
+const NAV = [["home", "Home", "#/"], ["feed", "Feed", "#/feed"], ["artists", "Artists", "#/artists"], ["releases", "Releases", "#/releases"], ["social", "Social", "#/social"], ["notices", "Notices", "#/notices"], ["live", "Live", "#/live"]];
 const FONTS = {serif: ["Libre Caslon Text", "Playfair Display", "DM Serif Display", "Fraunces", "Bodoni Moda", "Cormorant Garamond", "Noto Serif KR"],
   sans: ["Manrope", "Inter", "Outfit", "Sora", "Space Grotesk", "Plus Jakarta Sans", "Noto Sans KR"]};
 const THEMES = {wine: "VIVID wine", purple: "Purple night", rose: "Rose", dark: "Black", light: "Light"};
@@ -547,6 +549,12 @@ function pgArtist(slug) {
       ${[["Real name", a.real_name], ["Birthday", a.birthday], ["Faceclaim", a.faceclaim], ["Position", a.position], ["Fandom", a.fandom]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       ${a.notes ? `<p class="sub" style="margin:14px 0 0;font-size:14px">${md(a.notes)}</p>` : ""}</div></aside>
       <section class="col-m"><h2 class="h">Posts</h2><div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></section></div>`;
+  api("/profile?artist=" + encodeURIComponent(a.slug)).then(r => {
+    const box = document.createElement("div"); box.className = "folbox";
+    const paint = () => { box.innerHTML = `<b>${fmtN(r.followers)}</b> followers · <b>${r.posts}</b> posts <button type="button" class="btn sm ${r.following ? "line" : "silver"}">${r.following ? "Following" : "Follow"}</button>`;
+      box.querySelector("button").onclick = async () => { if (!S.me) return toast("Sign in with Discord to follow."); try { Object.assign(r, await api("/follow", {method: "POST", body: JSON.stringify({artist: a.slug})})); paint(); } catch (e) { toast(e.message); } }; };
+    paint(); $(".ahero .acts")?.before(box);
+  }).catch(() => {});
   feedInto($("#feed"), {artist: a.slug}, `<b>No posts yet</b>${esc(a.name)} hasn't posted on HUE.`);
 }
 function pgSpace(id) {
@@ -558,6 +566,37 @@ function pgSpace(id) {
     <div class="col-m" style="max-width:760px;margin:0 auto"><div class="tabs"><button class="tab" data-t="artist">Artist</button><button class="tab" data-t="fan">Fans</button></div><div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></div>`;
   const go = t => { $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === t)); feedInto($("#feed"), {space: s.id, kind: t}, t === "fan" ? "<b>No fan posts yet</b>Write the first one." : "<b>No artist posts yet</b>Posts from this Weverse thread on Discord will appear here."); };
   $$(".tab").forEach(b => b.onclick = () => go(b.dataset.t)); go("artist");
+}
+function pgSocial(q) {
+  const plats = (S.D.spaces || []).filter(s => s.section === "sns"), cur = q.get("on") || "";
+  app.innerHTML = `<div class="cols"><section class="col-m"><h1 class="h big">Social</h1>
+      <div class="tabs"><a class="tab${cur ? "" : " on"}" href="#/social">All</a>${plats.map(s => `<a class="tab pl-${esc(s.platform)}${cur === s.platform ? " on" : ""}" href="#/social?on=${esc(s.platform)}">${esc(PLAT[s.platform])}</a>`).join("")}<a class="tab" href="#/messages">Messages</a></div>
+      <a class="panel compose" href="#/write${cur ? "?space=" + esc((plats.find(s => s.platform === cur) || {}).id || "") : ""}">${S.me ? av(S.me.user.name, S.me.user.avatar) : av("You", "")}<span class="fake">Post${cur ? " on " + esc(PLAT[cur]) : ""} as your OC or a fan account</span></a>
+      <div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></section>
+    <aside class="col-r"><div class="panel"><h2 class="h">Trending</h2><div id="trend" class="upc"><span class="sub">Loading…</span></div></div><div class="panel"><h2 class="h">Hashtags</h2><div id="tags" class="clinks" style="margin-top:10px"></div></div></aside></div>`;
+  if (!plats.length) { $("#feed").innerHTML = `<div class="panel empty"><b>Social isn't connected yet</b>It appears once Kairo finds the Instagram, Twitter, TikTok and YouTube channels.</div>`; return; }
+  const sp = plats.find(s => s.platform === cur);
+  feedInto($("#feed"), sp ? {space: sp.id} : {section: "sns"}, "<b>Nothing posted yet</b>Be the first.");
+  api("/trending").then(r => {
+    $("#trend").innerHTML = r.posts.length ? r.posts.map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 50) || "Post")}</b><small>${esc(p.author)} · ♡ ${p.likes}</small></span></a>`).join("") : `<span class="sub">Nothing trending yet.</span>`;
+    $("#tags").innerHTML = r.tags.length ? r.tags.map(t => `<span class="chip">${esc(t.tag)} · ${t.n}</span>`).join("") : `<span class="sub">No hashtags yet.</span>`;
+  }).catch(() => {});
+}
+function pgMessages() {
+  const chats = (S.D.spaces || []).filter(s => s.section === "dm");
+  app.innerHTML = `<div class="col-m" style="max-width:760px"><h1 class="h big">Messages</h1><p class="sub" style="margin:0">DMs and group chats from the server.</p>
+    ${chats.length ? `<div class="panel"><div class="alist">${chats.map(s => `<a href="#/dm/${esc(s.id)}">${av(s.name, "")}<span><b>${esc(s.name)}</b><small>${s.kind === "gc" ? "Group chat" : "Direct messages"}</small></span></a>`).join("")}</div></div>` : `<div class="panel empty"><b>No chats yet</b>Threads in the messages and group chat forums appear here.</div>`}</div>`;
+}
+async function pgChat(id) {
+  const s = space(id); if (!s) { app.innerHTML = `<div class="panel empty"><b>Chat not found</b><a href="#/messages">All messages</a></div>`; return; }
+  const r = await api(`/feed?space=${encodeURIComponent(id)}&limit=50`);
+  const mine = S.me ? S.me.artists : [];
+  app.innerHTML = `<div class="col-m" style="max-width:760px"><a href="#/messages" class="sub" style="font-weight:700">‹ Messages</a><h1 class="h big">${esc(s.name)}</h1>
+    <div class="panel chat" id="chat">${r.posts.reverse().map(p => { const a = artist(p.artist), me = a && mine.includes(a.slug); return `<div class="bub${me ? " me" : ""}">${me ? "" : av(a ? a.name : p.author, p.avatar || (a && a.image))}<div><small>${esc(a ? a.name : p.author)} · ${ago(p.ts)}</small><p>${md(p.text || "")}</p>${(p.media || []).map(u => `<img src="${esc(u)}" alt="">`).join("")}</div></div>`; }).join("") || `<p class="sub">No messages yet.</p>`}</div>
+    ${mine.length ? `<form class="panel row" id="cf"><select class="inp" id="cas" style="width:auto" aria-label="Send as">${mine.map(x => `<option value="${esc(x)}">${esc((artist(x) || {name: x}).name)}</option>`).join("")}</select><input class="inp" id="ct" style="flex:1" maxlength="1000" placeholder="Message" aria-label="Message"><button class="btn">Send</button></form>` : ""}</div>`;
+  $("#chat").scrollTop = 1e9;
+  $("#cf") && ($("#cf").onsubmit = async e => { e.preventDefault(); const t = $("#ct").value.trim(); if (!t) return;
+    try { await api("/post", {method: "POST", body: JSON.stringify({space: id, as: $("#cas").value, text: t})}); pgChat(id); } catch (err) { toast(err.message); } });
 }
 function pgSection(sec, title, empty) {
   app.innerHTML = `<div class="col-m" style="max-width:760px;margin:0 auto"><h1 class="h big">${title}</h1>${sec === "live" ? `<p class="sub" style="margin:0">Text lives from the VIVID Discord, newest first.</p>` : ""}<div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></div>`;
@@ -599,9 +638,9 @@ function asOptions(sel = "") {
 }
 function pgWrite(q) {
   if (!S.me) { app.innerHTML = `<div class="panel empty" style="max-width:560px;margin:0 auto"><b>Sign in to post</b>HUE uses your Discord account.<div style="margin-top:14px"><a class="btn" href="#/signin">Sign in with Discord</a></div></div>`; return; }
-  const sp = (S.D.spaces || []).filter(s => s.section === "weverse" || S.me.staff || (s.section === "live" && S.me.artists.length));
+  const sp = (S.D.spaces || []).filter(s => s.section !== "dm" && (s.section === "weverse" || s.section === "sns" || S.me.staff || (s.section === "live" && S.me.artists.length)));
   const tidy = n => n.replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^./, c => c.toUpperCase());
-  const label = s => s.section === "weverse" ? spaceName(s) : s.section === "live" ? "Live" : s.section === "notice" ? "Notices" : "Releases · " + tidy(s.name);
+  const label = s => s.section === "weverse" ? spaceName(s) : s.section === "live" ? "Live" : s.section === "sns" ? PLAT[s.platform] || s.name : s.section === "notice" ? "Notices" : "Releases · " + tidy(s.name);
   app.innerHTML = `<form class="panel" id="wf" style="max-width:640px;margin:0 auto"><h1 class="h big">Write a post</h1>
     <div class="field"><label for="wsp">Where</label><select class="inp" id="wsp">${sp.map(s => `<option value="${esc(s.id)}"${s.id === q.get("space") ? " selected" : ""}>${esc(label(s))}</option>`).join("")}</select></div>
     <div class="field"><label for="was">Post as</label><select class="inp" id="was">${asOptions(q.get("as") || "").join("")}</select></div>
@@ -612,7 +651,7 @@ function pgWrite(q) {
     <div class="row" style="justify-content:space-between"><span class="note">It appears here straight away and in the Discord within a minute.</span><button class="btn" id="wgo">Post</button></div></form>`;
   if (!sp.length) { $("#wf").innerHTML = `<div class="empty"><b>Nowhere to post yet</b>Communities appear once Kairo syncs the Discord.</div>`; return; }
   const media = [];
-  const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release"));
+  const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release" || s.platform === "youtube"));
     if (s && s.section === "notice" && S.me.staff && !$("#was").dataset.touched) $("#was").value = "@me"; };
   $("#was").onchange = () => { $("#was").dataset.touched = 1; };
   $("#wsp").onchange = upd; upd();
@@ -672,7 +711,7 @@ function whoBox() {
 // ---------------------------------------------------------------- router
 async function route() {
   const [path, qs] = location.hash.replace(/^#/, "").split("?"), q = new URLSearchParams(qs || ""), seg = (path || "/").split("/").filter(Boolean);
-  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me", settings: "me"}[seg[0] || ""] || "";
+  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", social: "social", messages: "social", dm: "social", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me", settings: "me"}[seg[0] || ""] || "";
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
   window.scrollTo(0, 0);
   if (seg.length && S.editing) { S.editing = false; S.draft = null; applyLook(); }
@@ -688,6 +727,9 @@ async function route() {
     else if (seg[0] === "notices") pgSection("notice", "Notices", "<b>No notices yet</b>Announcements from VIVID appear here.");
     else if (seg[0] === "live") pgSection("live", "Live", "<b>No lives yet</b>Text lives from the Discord appear here.");
     else if (seg[0] === "write") pgWrite(q);
+    else if (seg[0] === "social") pgSocial(q);
+    else if (seg[0] === "messages") pgMessages();
+    else if (seg[0] === "dm") await pgChat(decodeURIComponent(seg[1] || ""));
     else if (seg[0] === "me") pgMe();
     else if (seg[0] === "settings") pgSettings();
     else if (seg[0] === "signin") pgSignin(q);
