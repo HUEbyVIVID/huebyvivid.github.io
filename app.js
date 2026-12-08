@@ -5,6 +5,14 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const app = $("#app");
 
+function upload(file, onPct) {          // like api("/upload") but reports progress (videos can be big)
+  const type = file.type === "video/x-m4v" ? "video/mp4" : file.type;
+  return new Promise((res, rej) => { const x = new XMLHttpRequest(); x.open("POST", S.D.api.replace(/\/$/, "") + "/upload");
+    if (S.tok) x.setRequestHeader("Authorization", "Bearer " + S.tok); x.setRequestHeader("Content-Type", type);
+    x.upload.onprogress = e => e.lengthComputable && onPct && onPct(Math.round(e.loaded / e.total * 100));
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} x.status < 300 ? res(j) : rej(new Error(j.error || "The upload didn't work. Try again.")); };
+    x.onerror = () => rej(new Error("The upload was interrupted. Check your connection and try again.")); x.send(file); });
+}
 async function api(path, o = {}) {
   const h = {...(o.headers || {})};
   if (S.tok) h.Authorization = "Bearer " + S.tok;
@@ -61,8 +69,15 @@ const SI = {
   save: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
   rt: '<svg viewBox="0 0 24 24"><path d="M7 7h11v6M17 17H6v-6"/><path d="M15 4l3 3-3 3M9 20l-3-3 3-3"/></svg>',
   note: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
-  play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'};
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>',
+  mute: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></svg>'};
 const VBADGE = `<svg class="vb" viewBox="0 0 24 24" role="img" aria-label="Verified"><path d="M12 1.5l2.6 1.9 3.2-.2 1 3 2.7 1.8-.9 3.1.9 3.1-2.7 1.8-1 3-3.2-.2L12 22.5l-2.6-1.9-3.2.2-1-3-2.7-1.8.9-3.1-.9-3.1 2.7-1.8 1-3 3.2.2z" fill="#3897f0"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const isVid = u => /\.(mp4|webm|mov)(\?|#|$)/i.test(u || "");
+const spId = u => { const m = String(u || "").match(/open\.spotify\.com\/(?:intl-[\w-]+\/)?(track|album|playlist|episode)\/(\w+)/); return m ? m[1] + "/" + m[2] : ""; };
+const ytThumb = (lk, cls = "") => `<button type="button" class="yt-lite ${cls}" data-yt="${esc(lk.vid)}" aria-label="Play video"><img src="https://i.ytimg.com/vi/${esc(lk.vid)}/hqdefault.jpg" alt="" loading="lazy"><span class="yt-play">${SI.play}</span></button>`;
+const linkCard = lk => { let host = ""; try { host = new URL(lk.url).hostname.replace(/^www\./, ""); } catch {} return `<a class="lk-card" href="${esc(lk.url)}" target="_blank" rel="noopener"><b>${esc(host)}</b><span>${esc(lk.url)}</span></a>`; };
+const mediaEl = (u, alt, cls = "") => isVid(u) ? `<video class="${cls} auto" src="${esc(u)}" muted loop playsinline preload="metadata" aria-label="${esc(alt)}"></video>` : `<img class="${cls}" src="${esc(u)}" alt="${esc(alt)}" loading="lazy">`;
 const nfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
 function snsCard(p, plat, full) {
   const a = p.artist && artist(p.artist), name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
@@ -75,12 +90,12 @@ function snsCard(p, plat, full) {
   const like = `<button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${SI.heart}<span>${nfmt(p.likes)}</span></button>`;
   const cm = `<a href="#/p/${esc(p.id)}" class="sx-c" aria-label="Comments">${SI.chat}<span>${nfmt(p.comments)}</span></a>`;
   const sh = `<button type="button" class="share" aria-label="Copy link">${SI.share}</button>`;
-  const pics = cls => m.length ? `<div class="${cls} n${Math.min(4, m.length)}">${m.slice(0, 4).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy"></a>`).join("")}</div>` : "";
-  const songLine = song ? (song.url ? `<a class="sx-song" href="${esc(song.url)}" target="_blank" rel="noopener">${SI.note}<span>${esc(song.name)}</span></a>` : `<span class="sx-song">${SI.note}<span>${esc(song.name)}</span></span>`) : "";
+  const pics = cls => m.length ? `<div class="${cls} n${Math.min(4, m.length)}">${m.slice(0, 4).map(u => isVid(u) ? `<div><video src="${esc(u)}" controls playsinline preload="metadata"></video></div>` : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy"></a>`).join("")}</div>` : "";
+  const songLine = song ? (spId(song.url) ? `<button type="button" class="sx-song" data-sp="${esc(spId(song.url))}" aria-label="Play ${esc(song.name)}">${SI.note}<span>${esc(song.name)}</span><em class="sx-pl">▶</em></button>` : song.url ? `<a class="sx-song" href="${esc(song.url)}" target="_blank" rel="noopener">${SI.note}<span>${esc(song.name)}</span></a>` : `<span class="sx-song">${SI.note}<span>${esc(song.name)}</span></span>`) : "";
   const wrap = inner => `<article class="post sns sx sx-${plat}" data-id="${esc(p.id)}">${inner}</article>`;
   if (plat === "instagram") return wrap(`
     <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>${p.verified ? VBADGE : ""}`)}${songLine}</div>${syn}${rm}</header>
-    ${m.length ? `<div class="ig-wrap"><div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<button type="button" class="ig-nav prev" aria-label="Previous picture" hidden>‹</button><button type="button" class="ig-nav next" aria-label="Next picture">›</button><div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>` : `<div class="ig-txt">${md(text)}</div>`}
+    ${m.length ? `<div class="ig-wrap"><div class="ig-pics" data-n="${m.length}">${m.map(u => mediaEl(u, "From @" + h)).join("")}</div>${m.length > 1 ? `<button type="button" class="ig-nav prev" aria-label="Previous picture" hidden>‹</button><button type="button" class="ig-nav next" aria-label="Next picture">›</button><div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>` : `<div class="ig-txt">${md(text)}</div>`}
     <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><button type="button" class="sx-save" aria-label="Save">${SI.save}</button></div>
     <div class="ig-likes">${p.likes ? `${nfmt(p.likes)} ${p.likes === 1 ? "like" : "likes"}` : "Be the first to like this"}</div>
     ${m.length && text ? `<div class="ig-cap">${L(`<b>${esc(h)}</b>`)} ${md(text)}</div>` : ""}
@@ -89,17 +104,30 @@ function snsCard(p, plat, full) {
   if (plat === "twitter") return wrap(`
     <div class="tw">${L(av(name, img), "sx-av")}<div class="tw-main">
       <div class="tw-hd">${L(`<b>${esc(name)}</b>${p.verified ? VBADGE : ""}`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
-      ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}
+      ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}${(p.extra || {}).link ? ((p.extra.link.kind === "youtube") ? `<div class="tw-yt">${ytThumb(p.extra.link)}</div>` : linkCard(p.extra.link)) : ""}
       <div class="sx-act tw-act">${cm}<span class="tw-rt" title="Reposts">${SI.rt}${p.shares ? `<span>${nfmt(p.shares)}</span>` : ""}</span>${like}${p.views ? `<span class="tw-v" title="Views"><svg viewBox="0 0 24 24"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/></svg><span>${nfmt(p.views)}</span></span>` : ""}${sh}</div></div></div>`);
-  if (plat === "tiktok") return wrap(`
-    <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">${m.length > 1 ? `<span class="tt-n">1/${m.length}</span>` : ""}` : `<div class="tt-bg tt-plain"></div>`}
-      <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.share}<span>${nfmt(p.shares || 0)}</span></button></div>${p.views ? `<span class="tt-views">▶ ${nfmt(p.views)}</span>` : ""}
-      <div class="tt-cap">${L(`<b>@${esc(h)}</b>${p.verified ? VBADGE : ""}`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
-  if (plat === "youtube") return wrap(`
-    <a class="yt-thumb" href="#/p/${esc(p.id)}">${m.length ? `<img src="${esc(m[0])}" alt="" loading="lazy">` : `<div class="yt-plain"></div>`}<span class="yt-play">${SI.play}</span></a>
-    <div class="yt-meta">${L(av(name, img), "sx-av")}<div><a class="yt-title" href="#/p/${esc(p.id)}">${esc(p.title || text.split("\n")[0] || "Untitled")}</a>
-      <div class="yt-sub">${L(esc(name) + (p.verified ? VBADGE : ""))} · ${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"} · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
-    <div class="sx-act yt-act">${like}${cm}${sh}${rm}</div>`);
+  if (plat === "tiktok") { const v = m.find(isVid), pics = m.filter(u => !isVid(u)), lk = (p.extra || {}).link, sp = song && spId(song.url);
+    const stage = v ? `<video class="tt-bg tt-vid auto" src="${esc(v)}" muted loop playsinline preload="metadata"></video><button type="button" class="tt-snd" aria-label="Turn sound on">${SI.mute}</button><div class="tt-prog"><i></i></div>`
+      : lk && lk.kind === "tiktok" && lk.vid ? `<iframe class="tt-bg tt-if" src="https://www.tiktok.com/embed/v2/${esc(lk.vid)}" loading="lazy" allow="encrypted-media; fullscreen" title="TikTok video from @${esc(h)}"></iframe>`
+      : lk && lk.kind === "youtube" ? ytThumb(lk, "tt-bg") : pics.length ? `<div class="ig-wrap tt-bg"><div class="ig-pics tt-pics">${pics.map(u => `<img src="${esc(u)}" alt="Photo from @${esc(h)}" loading="lazy">`).join("")}</div>${pics.length > 1 ? `<div class="ig-dots">${pics.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>`
+      : `<div class="tt-bg tt-plain"><p>${md(text || "")}</p></div>`;
+    const cap = text && (v || pics.length || lk) ? `<div class="tt-txt">${md(text).replace(/(^|\s)(#[\p{L}\p{N}_]+)/gu, "$1<b>$2</b>")}</div>` : "";
+    return wrap(`<div class="tt">${stage}<div class="tt-top" aria-hidden="true"><span>Following</span><b>For You</b></div>
+      <div class="tt-side"><span class="tt-me">${L(av(name, img), "sx-av")}<i aria-hidden="true">+</i></span>${like}${cm}<button type="button" class="sx-save tt-sv" aria-label="Save">${SI.save}<span>${nfmt(Math.round((p.likes || 0) * .06))}</span></button><button type="button" class="share" aria-label="Copy link">${SI.share}<span>${nfmt(p.shares || 0)}</span></button>
+        <button type="button" class="tt-disc"${sp ? ` data-sp="${esc(sp)}" aria-label="Play ${esc(song.name)}"` : ' aria-label="Sound" disabled'}>${av(name, img)}</button></div>
+      <div class="tt-cap">${L(`<b>${esc(name)}</b>${p.verified ? VBADGE : ""}`)} <span class="tt-h">· ${t}</span>${syn}${rm}${cap}${lk && lk.kind !== "tiktok" && !(lk.kind === "youtube") ? linkCard(lk) : ""}
+        <div class="tt-snd-l">${SI.note}<span class="mq"><span>${esc(song ? song.name : `original sound - ${h}`)}</span></span></div></div>${p.views ? `<span class="tt-views">▶ ${nfmt(p.views)}</span>` : ""}</div>`); }
+  if (plat === "youtube") { const v = m.find(isVid), th = m.find(u => !isVid(u)), lk = (p.extra || {}).link, title = p.title || text.split("\n")[0] || "Untitled";
+    const sub = `${L(esc(name) + (p.verified ? VBADGE : ""))}<span>${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"} · ${t}</span>`;
+    if (!full) return wrap(`<a class="yt-thumb" href="#/p/${esc(p.id)}" aria-label="Watch ${esc(title)}">${th ? `<img src="${esc(th)}" alt="" loading="lazy">` : v ? `<video src="${esc(v)}#t=0.5" muted preload="metadata" class="yt-pv"></video>` : lk && lk.kind === "youtube" ? `<img src="https://i.ytimg.com/vi/${esc(lk.vid)}/hqdefault.jpg" alt="" loading="lazy">` : `<div class="yt-plain"></div>`}
+        ${v ? `<span class="yt-dur" data-v="${esc(v)}"></span>` : ""}</a>
+      <div class="yt-meta">${L(av(name, img), "sx-av")}<div class="yt-mm"><a class="yt-title" href="#/p/${esc(p.id)}">${esc(title)}</a><div class="yt-sub">${sub}</div></div>${syn}${rm}</div>`);
+    return wrap(`<div class="yt-player">${v ? `<video src="${esc(v)}" controls autoplay playsinline${th ? ` poster="${esc(th)}"` : ""}></video>` : lk && lk.kind === "youtube" ? `<iframe src="https://www.youtube-nocookie.com/embed/${esc(lk.vid)}?rel=0&playsinline=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen title="${esc(title)}"></iframe>` : th ? `<img src="${esc(th)}" alt="">` : `<div class="yt-plain"></div>`}</div>
+      <h1 class="yt-h1">${esc(title)}</h1>
+      <div class="yt-row">${L(av(name, img), "sx-av")}<div class="yt-ch">${L(`<b>${esc(name)}</b>${p.verified ? VBADGE : ""}`)}<small class="yt-subs" data-acct="${esc(p.acct || "")}"></small></div>${prof ? `<a class="yt-subbtn" href="${esc(prof)}">Subscribe</a>` : ""}
+        <div class="yt-pills"><span class="yt-pill">${like}<i></i><span class="yt-dn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 14V3M7 14l4 7c1.5 0 2.5-1 2.3-2.5L12.8 15H19a2 2 0 002-2.3l-1.2-7A2 2 0 0017.8 4H7"/></svg></span></span>
+          <button type="button" class="yt-pill share">${SI.share}<span>Share</span></button><button type="button" class="yt-pill sx-save">${SI.save}<span>Save</span></button>${rm}</div></div>
+      <div class="yt-desc"><b>${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"}  ${t}</b>${song ? `<div>${songLine}</div>` : ""}${text && p.title ? `<div>${md(text)}</div>` : ""}${lk && lk.kind !== "youtube" ? linkCard(lk) : ""}</div>`); }
   return "";
 }
 function postCard(p, full = false) {
@@ -119,7 +147,7 @@ function postCard(p, full = false) {
     ${p.title ? `<h2 class="post-title">${esc(p.title)}</h2>` : ""}
     ${body.trim() ? `<div class="post-body">${md(body.trim())}</div>` : ""}
     ${tr && body !== text ? `<button class="trans" type="button" aria-expanded="false">See translation</button><div class="trans-t" hidden>${md(tr[1])}</div>` : ""}
-    ${m.length ? `<div class="media n${Math.min(4, m.length)}">${m.slice(0, 4).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"${i === 3 && m.length > 4 ? ` class="more-pics" data-more="+${m.length - 4}"` : ""}><img src="${esc(u)}" alt="Picture from ${esc(name)}" loading="lazy"></a>`).join("")}</div>` : ""}
+    ${m.length ? `<div class="media n${Math.min(4, m.length)}">${m.slice(0, 4).map((u, i) => isVid(u) ? `<div><video src="${esc(u)}" controls playsinline preload="metadata"></video></div>` : `<a href="${esc(u)}" target="_blank" rel="noopener"${i === 3 && m.length > 4 ? ` class="more-pics" data-more="+${m.length - 4}"` : ""}><img src="${esc(u)}" alt="Picture from ${esc(name)}" loading="lazy"></a>`).join("")}</div>` : ""}
     <div class="post-ft"><button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${ICON.heart}<span>${p.likes || 0}</span></button>
       <a href="#/p/${esc(p.id)}" aria-label="Comments">${ICON.chat}<span>${p.comments || 0}</span></a>
       <button type="button" class="share" aria-label="Copy link">${ICON.share}</button>
@@ -151,6 +179,38 @@ document.addEventListener("click", async e => {
   }
 });
 
+// songs, video autoplay, TikTok sound, YouTube lite players
+document.addEventListener("click", e => {
+  const sp = e.target.closest("[data-sp]");
+  if (sp) { e.preventDefault(); const card = sp.closest(".sx") || sp.closest(".post"), old = card.querySelector(".sx-player");
+    if (old) { old.remove(); sp.classList.remove("on"); return; }
+    document.querySelectorAll(".sx-player").forEach(x => x.remove()); document.querySelectorAll("[data-sp].on").forEach(x => x.classList.remove("on"));
+    const pl = document.createElement("div"); pl.className = "sx-player";
+    pl.innerHTML = `<iframe src="https://open.spotify.com/embed/${esc(sp.dataset.sp)}?utm_source=hue&theme=0" height="80" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Song player"></iframe><button type="button" class="sx-pclose" aria-label="Close player">×</button>`;
+    pl.querySelector(".sx-pclose").onclick = () => { pl.remove(); sp.classList.remove("on"); };
+    const at = card.querySelector(".sx-hd") || card.querySelector(".tt") || card.querySelector(".yt-desc") || card;
+    at.classList.contains("tt") ? at.appendChild(pl) : at.insertAdjacentElement(at === card ? "beforeend" : "afterend", pl);
+    sp.classList.add("on"); card.querySelectorAll("video").forEach(v => { v.muted = true; }); return; }
+  const yt = e.target.closest("[data-yt]");
+  if (yt) { const f = document.createElement("iframe"); f.className = yt.className.replace("yt-lite", "yt-if");
+    f.src = `https://www.youtube-nocookie.com/embed/${yt.dataset.yt}?autoplay=1&rel=0&playsinline=1`; f.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"; f.allowFullscreen = true; f.title = "YouTube video"; yt.replaceWith(f); return; }
+  const snd = e.target.closest(".tt-snd");
+  if (snd) { S.sound = !S.sound; document.querySelectorAll("video.tt-vid").forEach(v => { v.muted = !S.sound || v.paused; });
+    document.querySelectorAll(".tt-snd").forEach(b => { b.innerHTML = S.sound ? SI.sound : SI.mute; b.setAttribute("aria-label", S.sound ? "Turn sound off" : "Turn sound on"); }); return; }
+  const tv = e.target.closest(".tt-vid");
+  if (tv) { if (tv.paused) { tv.play(); tv.closest(".tt").classList.remove("paused"); } else { tv.pause(); tv.closest(".tt").classList.add("paused"); } }
+}, true);
+const vidIO = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(en => { const v = en.target;
+  if (en.isIntersecting && en.intersectionRatio > .6 && !matchMedia("(prefers-reduced-motion: reduce)").matches) { if (v.classList.contains("tt-vid")) v.muted = !S.sound; v.play().catch(() => {}); }
+  else v.pause(); }), {threshold: [0, .6, 1]}) : null;
+new MutationObserver(() => {
+  document.querySelectorAll("video.auto:not([data-o])").forEach(v => { v.dataset.o = 1; vidIO && vidIO.observe(v);
+    if (v.classList.contains("tt-vid")) v.addEventListener("timeupdate", () => { const i = v.closest(".tt")?.querySelector(".tt-prog i"); if (i && v.duration) i.style.width = (v.currentTime / v.duration * 100) + "%"; }); });
+  document.querySelectorAll(".yt-dur[data-v]:not([data-o])").forEach(d => { d.dataset.o = 1; const v = d.parentElement.querySelector("video") || Object.assign(document.createElement("video"), {preload: "metadata", src: d.dataset.v});
+    const put = () => { const t = Math.round(v.duration || 0); if (t) d.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; }; v.readyState >= 1 ? put() : v.addEventListener("loadedmetadata", put); });
+  document.querySelectorAll(".yt-subs[data-acct]:not([data-o])").forEach(el => { el.dataset.o = 1; if (!el.dataset.acct) return;
+    api("/account?id=" + encodeURIComponent(el.dataset.acct)).then(r => { el.textContent = fmtN(r.account.followers) + " subscribers"; }).catch(() => {}); });
+}).observe(document.body, {childList: true, subtree: true});
 const igSync = g => { const i = Math.round(g.scrollLeft / g.clientWidth), n = g.children.length, box = g.parentElement;
   box.querySelectorAll(".ig-dots i").forEach((d, k) => d.classList.toggle("on", k === i));
   const pv = box.querySelector(".ig-nav.prev"), nx = box.querySelector(".ig-nav.next"); if (pv) pv.hidden = i <= 0; if (nx) nx.hidden = i >= n - 1; };
@@ -892,31 +952,35 @@ function pgWrite(q) {
     <div class="field" id="wtf" hidden><label for="wt">Title</label><input class="inp" id="wt" maxlength="200"></div>
     <div class="field" id="wsg" hidden><label for="wsn">Song (optional)</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" id="wsn" maxlength="120" placeholder="Song · Artist"><input class="inp" id="wsu" maxlength="300" placeholder="Spotify link"></div></div>
     <div class="field"><label for="wx">Post</label><textarea class="inp" id="wx" maxlength="2000" placeholder="What's happening?"></textarea></div>
-    <div class="field"><label for="wf1" id="wfl">Pictures (up to 10)</label><input type="file" id="wf1" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div class="thumbs" id="wth"></div></div>
+    <div class="field"><label for="wf1" id="wfl">Photos and videos (up to 10)</label><input type="file" id="wf1" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime" multiple><p class="note" id="wfn">Pictures up to 6 MB, videos up to 50 MB.</p><div class="thumbs" id="wth"></div></div>
+    <div class="field" id="wlk" hidden><label for="wl">Or share a link (optional)</label><input class="inp" id="wl" type="url" maxlength="400" placeholder="https://youtube.com/watch?v=… or a TikTok link"><p class="note">You can upload a video, share a link, or both. The link plays right inside the post.</p></div>
     <p class="err" id="we" role="alert"></p>
     <div class="row" style="justify-content:space-between"><span class="note">It appears here straight away and in the Discord within a minute.</span><button class="btn" id="wgo">Post</button></div></form>`;
   if (!sp.length) { $("#wf").innerHTML = `<div class="empty"><b>Nowhere to post yet</b>Communities appear once Kairo syncs the Discord.</div>`; return; }
   const media = [];
   const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release" || s.platform === "youtube"));
-    S.maxPics = s && s.platform === "twitter" ? 4 : 10; $("#wfl").textContent = `Pictures (up to ${S.maxPics})`;
+    S.maxPics = s && s.platform === "twitter" ? 4 : 10;
+    $("#wfl").textContent = s && s.platform === "youtube" ? "Video and thumbnail" : s && s.platform === "tiktok" ? "Video, or photos for a photo post" : `Photos and videos (up to ${S.maxPics})`;
+    $("#wfn").textContent = s && s.platform === "youtube" ? "Upload the video (up to 50 MB). Add a picture too if you want your own thumbnail." : "Pictures up to 6 MB, videos up to 50 MB.";
+    $("#wlk").hidden = !(s && (s.platform === "youtube" || s.platform === "tiktok"));
     if (media.length > S.maxPics) { media.length = S.maxPics; thumbs(); }
     $("#wsg").hidden = !(s && (s.platform === "instagram" || s.platform === "tiktok"));
     if (s && s.section === "notice" && S.me.staff && !$("#was").dataset.touched) $("#was").value = "@me"; };
   $("#was").onchange = () => { $("#was").dataset.touched = 1; };
   $("#wsp").onchange = upd; upd();
-  const thumbs = () => { $("#wth").innerHTML = media.map((u, i) => `<div><img src="${esc(u)}" alt="Picture ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove picture ${i + 1}">×</button></div>`).join(""); };
+  const thumbs = () => { $("#wth").innerHTML = media.map((u, i) => `<div>${isVid(u) ? `<video src="${esc(u)}#t=0.3" muted preload="metadata" aria-label="Video ${i + 1}"></video>` : `<img src="${esc(u)}" alt="Picture ${i + 1}">`}<button type="button" data-i="${i}" aria-label="Remove picture ${i + 1}">×</button></div>`).join(""); };
   $("#wth").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { media.splice(+b.dataset.i, 1); thumbs(); } };
   $("#wf1").onchange = async e => {
     for (const f of [...e.target.files].slice(0, (S.maxPics || 10) - media.length)) {
       $("#we").textContent = "Uploading " + f.name + "…";
-      try { const r = await api("/upload", {method: "POST", body: f, headers: {"Content-Type": f.type}}); media.push(r.url); thumbs(); $("#we").textContent = ""; }
+      try { const r = await upload(f, pc => { $("#we").textContent = `Uploading ${f.name}… ${pc}%`; }); media.push(r.url); thumbs(); $("#we").textContent = ""; }
       catch (err) { $("#we").textContent = err.message; }
     }
     e.target.value = "";
   };
   $("#wf").onsubmit = async e => { e.preventDefault(); const b = $("#wgo"); b.disabled = true; $("#we").textContent = "";
     try { const r = await api("/post", {method: "POST", body: JSON.stringify({space: $("#wsp").value, as: $("#was").value, title: $("#wt").value, text: $("#wx").value, media,
-        song: $("#wsg").hidden || !$("#wsn").value.trim() ? null : {name: $("#wsn").value, url: $("#wsu").value.trim()}})});
+        song: $("#wsg").hidden || !$("#wsn").value.trim() ? null : {name: $("#wsn").value, url: $("#wsu").value.trim()}, link: $("#wlk").hidden ? "" : $("#wl").value.trim()})});
       toast("Posted."); location.hash = "#/p/" + r.id; }
     catch (err) { $("#we").textContent = err.message; b.disabled = false; } };
 }
