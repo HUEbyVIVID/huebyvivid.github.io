@@ -607,3 +607,8 @@ button.sx-song{background:none;border:0;padding:0;font:inherit;cursor:pointer;te
 .yt-pill.sx-save.saved svg{fill:currentColor}
 .sx-youtube .sx-menu{margin-left:0}
 .yt-desc{margin-top:12px;padding:12px;border-radius:12px;background:var(--chip);font-size:14px;line-height:1.5;display:flex;flex-direction:column;gap:6px}
+.tt-cap .sx-menu>div{left:0;right:auto;top:auto;bottom:calc(100% + 6px)}
+.tt-if~.tt-top,.tt-if~.tt-views{display:none}
+.tt-if{z-index:2}.tt-if~.tt-cap,.tt-if~.tt-side{z-index:4}
+.tt:has(.tt-if)::after{display:none}
+.tt:has(.tt-if) .tt-cap{bottom:56px;right:74px}.tt:has(.tt-if) .tt-side{bottom:60px}
