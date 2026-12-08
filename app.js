@@ -78,6 +78,8 @@ const spId = u => { const m = String(u || "").match(/open\.spotify\.com\/(?:intl
 const ytThumb = (lk, cls = "") => `<button type="button" class="yt-lite ${cls}" data-yt="${esc(lk.vid)}" aria-label="Play video"><img src="https://i.ytimg.com/vi/${esc(lk.vid)}/hqdefault.jpg" alt="" loading="lazy"><span class="yt-play">${SI.play}</span></button>`;
 const linkCard = lk => { let host = ""; try { host = new URL(lk.url).hostname.replace(/^www\./, ""); } catch {} return `<a class="lk-card" href="${esc(lk.url)}" target="_blank" rel="noopener"><b>${esc(host)}</b><span>${esc(lk.url)}</span></a>`; };
 const mediaEl = (u, alt, cls = "") => isVid(u) ? `<video class="${cls} auto" src="${esc(u)}" muted loop playsinline preload="metadata" aria-label="${esc(alt)}"></video>` : `<img class="${cls}" src="${esc(u)}" alt="${esc(alt)}" loading="lazy">`;
+const peek = (p, n, style) => (p.top || []).slice(0, n).map(c => { const a = c.artist && artist(c.artist), nm = a ? a.name : c.handle || c.author;
+  return style === "ig" ? `<div class="ig-peek"><b>${esc(nm)}</b> ${esc(c.text)}</div>` : `<div class="peek">${av(a ? a.name : c.author, c.avatar || (a && a.image) || "")}<div><b>${esc(a ? a.name : c.author)}</b>${a ? ` <span class="peek-r">Artist</span>` : ""} <span>${esc(c.text)}</span></div></div>`; }).join("");
 const nfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
 function snsCard(p, plat, full) {
   const a = p.artist && artist(p.artist), name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
@@ -88,7 +90,7 @@ function snsCard(p, plat, full) {
   const rm = can ? `<details class="sx-menu"><summary aria-label="Post options">⋯</summary><div>${full ? "" : `<a href="#/p/${esc(p.id)}">${S.me && S.me.staff ? "Likes, comments and repost" : "Open post"}</a>`}<button type="button" class="rm">Delete post</button></div></details>` : "";
   const syn = p.src === "discord" ? `<span class="sx-dc" title="Posted in the VIVID Discord">Discord</span>` : "";
   const like = `<button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${SI.heart}<span>${nfmt(p.likes)}</span></button>`;
-  const cm = `<a href="#/p/${esc(p.id)}" class="sx-c" aria-label="Comments">${SI.chat}<span>${nfmt(p.comments)}</span></a>`;
+  const cm = `<a href="#/p/${esc(p.id)}" data-cm="${esc(p.id)}" class="sx-c" aria-label="Comments">${SI.chat}<span>${nfmt(p.comments)}</span></a>`;
   const sh = `<button type="button" class="share" aria-label="Copy link">${SI.share}</button>`;
   const pics = cls => m.length ? `<div class="${cls} n${Math.min(4, m.length)}">${m.slice(0, 4).map(u => isVid(u) ? `<div><video src="${esc(u)}" controls playsinline preload="metadata"></video></div>` : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy"></a>`).join("")}</div>` : "";
   const songLine = song ? (spId(song.url) ? `<button type="button" class="sx-song" data-sp="${esc(spId(song.url))}" aria-label="Play ${esc(song.name)}">${SI.note}<span>${esc(song.name)}</span><em class="sx-pl">▶</em></button>` : song.url ? `<a class="sx-song" href="${esc(song.url)}" target="_blank" rel="noopener">${SI.note}<span>${esc(song.name)}</span></a>` : `<span class="sx-song">${SI.note}<span>${esc(song.name)}</span></span>`) : "";
@@ -99,13 +101,13 @@ function snsCard(p, plat, full) {
     <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><button type="button" class="sx-save" aria-label="Save">${SI.save}</button></div>
     <div class="ig-likes">${p.likes ? `${nfmt(p.likes)} ${p.likes === 1 ? "like" : "likes"}` : "Be the first to like this"}</div>
     ${m.length && text ? `<div class="ig-cap">${L(`<b>${esc(h)}</b>`)} ${md(text)}</div>` : ""}
-    ${p.comments ? `<a class="ig-more" href="#/p/${esc(p.id)}">View ${p.comments === 1 ? "1 comment" : `all ${p.comments} comments`}</a>` : ""}
+    ${p.comments ? `<a class="ig-more" data-cm="${esc(p.id)}" href="#/p/${esc(p.id)}">View ${p.comments === 1 ? "1 comment" : `all ${nfmt(p.comments)} comments`}</a>` : ""}${full ? "" : peek(p, 2, "ig")}
     <time class="ig-t">${t}</time>`);
   if (plat === "twitter") return wrap(`
     <div class="tw">${L(av(name, img), "sx-av")}<div class="tw-main">
       <div class="tw-hd">${L(`<b>${esc(name)}</b>${p.verified ? VBADGE : ""}`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
       ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}${(p.extra || {}).link ? ((p.extra.link.kind === "youtube") ? `<div class="tw-yt">${ytThumb(p.extra.link)}</div>` : linkCard(p.extra.link)) : ""}
-      <div class="sx-act tw-act">${cm}<span class="tw-rt" title="Reposts">${SI.rt}${p.shares ? `<span>${nfmt(p.shares)}</span>` : ""}</span>${like}${p.views ? `<span class="tw-v" title="Views"><svg viewBox="0 0 24 24"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/></svg><span>${nfmt(p.views)}</span></span>` : ""}${sh}</div></div></div>`);
+      ${!full && (p.top || [])[0] ? `<a class="tw-reply" data-cm="${esc(p.id)}" href="#/p/${esc(p.id)}">${peek(p, 1)}</a>` : ""}<div class="sx-act tw-act">${cm}<span class="tw-rt" title="Reposts">${SI.rt}${p.shares ? `<span>${nfmt(p.shares)}</span>` : ""}</span>${like}${p.views ? `<span class="tw-v" title="Views"><svg viewBox="0 0 24 24"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/></svg><span>${nfmt(p.views)}</span></span>` : ""}${sh}</div></div></div>`);
   if (plat === "tiktok") { const v = m.find(isVid), pics = m.filter(u => !isVid(u)), lk = (p.extra || {}).link, sp = song && spId(song.url);
     const stage = v ? `<video class="tt-bg tt-vid auto" src="${esc(v)}" muted loop playsinline preload="metadata"></video><button type="button" class="tt-snd" aria-label="Turn sound on">${SI.mute}</button><div class="tt-prog"><i></i></div>`
       : lk && lk.kind === "tiktok" && lk.vid ? `<iframe class="tt-bg tt-if" src="https://www.tiktok.com/player/v1/${esc(lk.vid)}?autoplay=0&loop=1&music_info=0&description=0&rel=0&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=0&timestamp=0&native_context_menu=0&closed_caption=0" loading="lazy" allow="autoplay; encrypted-media; fullscreen" title="TikTok video from @${esc(h)}"></iframe>`
@@ -148,8 +150,9 @@ function postCard(p, full = false) {
     ${body.trim() ? `<div class="post-body">${md(body.trim())}</div>` : ""}
     ${tr && body !== text ? `<button class="trans" type="button" aria-expanded="false">See translation</button><div class="trans-t" hidden>${md(tr[1])}</div>` : ""}
     ${m.length ? `<div class="media n${Math.min(4, m.length)}">${m.slice(0, 4).map((u, i) => isVid(u) ? `<div><video src="${esc(u)}" controls playsinline preload="metadata"></video></div>` : `<a href="${esc(u)}" target="_blank" rel="noopener"${i === 3 && m.length > 4 ? ` class="more-pics" data-more="+${m.length - 4}"` : ""}><img src="${esc(u)}" alt="Picture from ${esc(name)}" loading="lazy"></a>`).join("")}</div>` : ""}
+    ${!full && (p.top || []).length && p.section !== "dm" ? `<a class="peeks" data-cm="${esc(p.id)}" href="#/p/${esc(p.id)}">${peek(p, 2)}${p.comments > 2 ? `<span class="peek-more">View all ${nfmt(p.comments)} comments</span>` : ""}</a>` : ""}
     <div class="post-ft"><button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${ICON.heart}<span>${p.likes || 0}</span></button>
-      <a href="#/p/${esc(p.id)}" aria-label="Comments">${ICON.chat}<span>${p.comments || 0}</span></a>
+      <a href="#/p/${esc(p.id)}" data-cm="${esc(p.id)}" aria-label="Comments">${ICON.chat}<span>${p.comments || 0}</span></a>
       <button type="button" class="share" aria-label="Copy link">${ICON.share}</button>
       ${(full && (p.mine || (S.me && S.me.staff))) || (S.me && S.me.staff && p.section === "notice") ? `<button type="button" class="rm" style="margin-left:auto">${p.section === "notice" ? "Delete notice" : "Remove"}</button>` : ""}</div>
   </div></article>`;
@@ -211,6 +214,34 @@ new MutationObserver(() => {
   document.querySelectorAll(".yt-subs[data-acct]:not([data-o])").forEach(el => { el.dataset.o = 1; if (!el.dataset.acct) return;
     api("/account?id=" + encodeURIComponent(el.dataset.acct)).then(r => { el.textContent = fmtN(r.account.followers) + " subscribers"; }).catch(() => {}); });
 }).observe(document.body, {childList: true, subtree: true});
+// comments sheet: opens over the feed like the apps do
+document.addEventListener("click", async e => {
+  const t = e.target.closest("[data-cm]"); if (!t || location.hash.startsWith("#/p/")) return;
+  e.preventDefault(); e.stopPropagation(); openComments(t.dataset.cm, t.closest(".post"));
+}, true);
+async function openComments(id, card) {
+  $(".csheet")?.remove();
+  const plat = (card && (card.className.match(/sx-(instagram|twitter|tiktok|youtube)/) || [])[1]) || "hue";
+  const el = document.createElement("div"); el.className = "csheet cs-" + plat; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Comments");
+  el.innerHTML = `<div class="cs-in"><div class="cs-hd"><b id="csn">Comments</b><button type="button" class="cs-x" aria-label="Close">×</button></div><div class="cs-list" id="csl"><div class="skel"></div></div>
+    ${S.me ? `<form class="cs-f" id="csf">${av(S.me.user.name, S.me.user.avatar)}<select class="inp" id="csa" aria-label="Comment as">${asOptions().join("")}</select><input class="inp" id="cst" maxlength="1000" placeholder="Add a comment…" aria-label="Your comment"><button class="cs-send">Post</button></form>`
+      : `<p class="note cs-f"><a href="#/signin">Sign in with Discord</a> to comment.</p>`}<a class="cs-open" href="#/p/${esc(id)}">Open the post</a></div>`;
+  document.body.appendChild(el); document.body.classList.add("noscroll");
+  const close = () => { el.remove(); document.body.classList.remove("noscroll"); document.removeEventListener("keydown", esc_); };
+  const esc_ = e => { if (e.key === "Escape") close(); }; document.addEventListener("keydown", esc_);
+  el.onclick = e => { if (e.target === el || e.target.closest(".cs-x") || e.target.closest(".cs-open")) close(); };
+  const row = c => { const a = c.artist && artist(c.artist), nm = a ? a.name : c.author;
+    return `<div class="cs-c">${av(nm, c.avatar || (a && a.image) || "")}<div class="cs-b"><div><b>${esc(c.handle || nm)}</b>${a ? ` <span class="peek-r">Artist</span>` : ""} <span class="cs-t">${ago(c.ts)}</span></div><p>${md(c.text)}</p></div>
+      <span class="cs-l" aria-label="${c.likes || 0} likes">${ICON.heart}${c.likes ? `<small>${nfmt(c.likes)}</small>` : ""}</span></div>`; };
+  try { const r = await api("/post?id=" + encodeURIComponent(id)); const L = r.comments || [];
+    $("#csn").textContent = r.post.comments ? `${nfmt(r.post.comments)} comments` : "Comments";
+    $("#csl").innerHTML = L.length ? L.slice().sort((a, b) => (b.likes || 0) - (a.likes || 0) || b.ts - a.ts).map(row).join("") + (r.post.comments > L.length ? `<p class="note cs-rest">Showing ${L.length} of ${nfmt(r.post.comments)}.</p>` : "") : `<div class="empty"><b>No comments yet</b>Start the conversation.</div>`;
+  } catch (err) { $("#csl").innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+  $("#cst")?.focus();
+  $("#csf") && ($("#csf").onsubmit = async e => { e.preventDefault(); const v = $("#cst").value.trim(); if (!v) return;
+    try { const c = await api("/comment", {method: "POST", body: JSON.stringify({id, text: v, as: $("#csa").value})}); $("#csl .empty")?.remove(); $("#csl").insertAdjacentHTML("afterbegin", row(c.comment)); $("#cst").value = "";
+      const n = card && card.querySelector("[data-cm] span"); if (n && /^\d+$/.test(n.textContent)) n.textContent = +n.textContent + 1; } catch (err) { toast(err.message); } });
+}
 const igSync = g => { const i = Math.round(g.scrollLeft / g.clientWidth), n = g.children.length, box = g.parentElement;
   box.querySelectorAll(".ig-dots i").forEach((d, k) => d.classList.toggle("on", k === i));
   const pv = box.querySelector(".ig-nav.prev"), nx = box.querySelector(".ig-nav.next"); if (pv) pv.hidden = i <= 0; if (nx) nx.hidden = i >= n - 1; };
@@ -765,7 +796,7 @@ async function pgUser(id, q) {
   let r; try { r = (await api(`/account?id=${encodeURIComponent(id)}&as=${encodeURIComponent(activeAs())}`)).account; } catch (e) { app.innerHTML = `<div class="panel empty"><b>Account not found</b>${esc(e.message)}</div>`; return; }
   const plats = (S.D.spaces || []).filter(s => s.section === "sns"), cur = q.get("on") || "";
   app.innerHTML = `<div class="col-m prof" style="max-width:760px"><div class="panel prof-card"><div class="prof-ban"${r.banner ? ` style="background-image:url('${esc(r.banner)}')"` : ""}></div>
-      <div class="prof-top">${av(r.name, r.avatar, "prof-av")}<div class="row">${r.mine ? `<a class="btn ghost sm" href="#/accounts?edit=${encodeURIComponent(r.id)}">Edit profile</a>` : `<button class="btn sm${r.isFollowing ? " ghost" : ""}" id="fol" type="button">${r.isFollowing ? "Following" : "Follow"}</button>`}</div></div>
+      <div class="prof-top">${av(r.name, r.avatar, "prof-av")}<div class="row">${r.kind === "oc" && S.me ? `<a class="btn ghost sm" href="#/messages?to=${encodeURIComponent(r.slug)}">Message</a>` : ""}${r.mine ? `<a class="btn ghost sm" href="#/accounts?edit=${encodeURIComponent(r.id)}">Edit profile</a>` : `<button class="btn sm${r.isFollowing ? " ghost" : ""}" id="fol" type="button">${r.isFollowing ? "Following" : "Follow"}</button>`}</div></div>
       <h1 class="prof-name">${esc(r.name)}${r.verified ? ` ${VBADGE}` : ""}</h1><div class="sub">@${esc(r.handle)}${r.kind === "oc" ? "" : " · fan account"}</div>
       ${r.bio ? `<p class="prof-bio">${md(r.bio)}</p>` : ""}${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener" class="prof-link">${esc(r.link.replace(/^https?:\/\//, ""))}</a>` : ""}
       <div class="prof-stats"><span><b>${fmtN(r.posts)}</b> posts</span><span><b id="folc">${fmtN(r.followers)}</b> followers</span><span><b>${fmtN(r.following)}</b> following</span></div></div>
@@ -837,20 +868,58 @@ async function pgAccounts(q) {
     const x = e.target.closest("[data-del]"); if (!x || !confirm("Delete this fan account? Its posts stay.")) return;
     try { await api("/account/delete", {method: "POST", body: JSON.stringify({id: x.closest("form").dataset.id})}); S.me = await api("/me"); pgAccounts(new URLSearchParams()); } catch (err) { toast(err.message); } };
 }
-function pgMessages() {
-  const chats = (S.D.spaces || []).filter(s => s.section === "dm");
-  app.innerHTML = `<div class="col-m" style="max-width:760px"><h1 class="h big">Messages</h1><p class="sub" style="margin:0">DMs and group chats from the server.</p>
-    ${chats.length ? `<div class="panel"><div class="alist">${chats.map(s => `<a href="#/dm/${esc(s.id)}">${av(s.name, "")}<span><b>${esc(s.name)}</b><small>${s.kind === "gc" ? "Group chat" : "Direct messages"}</small></span></a>`).join("")}</div></div>` : `<div class="panel empty"><b>No chats yet</b>Threads in the messages and group chat forums appear here.</div>`}</div>`;
+async function chatSpaces() {            // chats started on HUE that the server list doesn't have yet
+  try { const r = await api("/chats"); for (const c of r.chats || []) if (!(S.D.spaces || []).some(s => s.id === c.id)) S.D.spaces.push(c); S.chatWas = Object.fromEntries((r.chats || []).filter(c => c.was).map(c => [c.was, c.id])); } catch {}
+}
+async function pgMessages(q = new URLSearchParams()) {
+  await chatSpaces();
+  const chats = (S.D.spaces || []).filter(s => s.section === "dm").sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const icon = s => s.kind === "gc" ? `<span class="av gc-av" aria-hidden="true">${(s.members || []).slice(0, 2).map(m => { const a = artist(m); return av(a ? a.name : "?", a ? a.image : ""); }).join("") || av(s.name, "")}</span>` : (() => { const a = artist((s.members || [])[1]); return a ? av(a.name, a.image) : av(s.name, ""); })();
+  app.innerHTML = `<div class="col-m" style="max-width:760px"><div class="row" style="justify-content:space-between"><h1 class="h big" style="margin:0">Messages</h1>${S.me ? `<button class="btn sm" id="newdm" type="button">New message</button>` : ""}</div>
+    <p class="sub" style="margin:6px 0 14px">DMs and group chats between OCs. They're posted in the server too.</p>
+    <div id="dmform"></div>
+    ${chats.length ? `<div class="panel"><div class="alist">${chats.map(s => `<a href="#/dm/${esc(s.id)}">${icon(s)}<span><b>${esc(s.name)}</b><small>${s.kind === "gc" ? "Group chat" : "Direct messages"}${s.pending ? " · starting…" : ""}</small></span></a>`).join("")}</div></div>` : `<div class="panel empty"><b>No chats yet</b>${S.me ? "Start one with New message." : "Sign in to start one."}</div>`}</div>`;
+  const open = () => {
+    const arts = (S.D.artists || []).slice().sort((a, b) => a.name.localeCompare(b.name)), pick = new Set(q.get("to") ? [q.get("to")] : []);
+    $("#dmform").innerHTML = `<form class="panel dm-new" id="dmf"><h2 class="h" style="margin-top:0">New message</h2>
+      <div class="field"><label for="dmas">Send as</label><select class="inp" id="dmas">${asOptions(q.get("as") || (S.me.artists[0] || "")).join("")}</select></div>
+      <div class="field"><label for="dmq">To</label><div class="dm-picked" id="dmp"></div><input class="inp" id="dmq" type="search" placeholder="Search OCs" autocomplete="off"><div class="dm-list" id="dml" role="listbox" aria-multiselectable="true"></div>
+        <p class="note">Pick one OC for a DM, or several for a group chat.</p></div>
+      <div class="field" id="dmgn" hidden><label for="dmn">Group chat name (optional)</label><input class="inp" id="dmn" maxlength="90" placeholder="Leave empty to list everyone's names"></div>
+      <div class="field"><label for="dmt">First message</label><textarea class="inp" id="dmt" maxlength="2000" placeholder="Say hi"></textarea></div>
+      <p class="err" id="dme" role="alert"></p><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" id="dmx">Cancel</button><button class="btn" id="dmgo">Start chat</button></div></form>`;
+    const draw = () => { const k = $("#dmq").value.trim().toLowerCase(), me = $("#dmas").value;
+      $("#dmp").innerHTML = [...pick].map(x => { const a = artist(x) || {name: x}; return `<button type="button" class="mchip" data-un="${esc(x)}" aria-label="Remove ${esc(a.name)}">${av(a.name, a.image)}${esc(a.name)} ×</button>`; }).join("");
+      $("#dml").innerHTML = arts.filter(a => a.slug !== me && (!k || a.name.toLowerCase().includes(k))).slice(0, 40).map(a => `<button type="button" role="option" aria-selected="${pick.has(a.slug)}" data-pk="${esc(a.slug)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || a.label || "")}</small></span>${pick.has(a.slug) ? "✓" : ""}</button>`).join("") || `<p class="sub">No OCs match.</p>`;
+      $("#dmgn").hidden = pick.size < 2; };
+    $("#dmf").onclick = e => { const b = e.target.closest("[data-pk]"), u = e.target.closest("[data-un]");
+      if (b) { pick.has(b.dataset.pk) ? pick.delete(b.dataset.pk) : pick.add(b.dataset.pk); draw(); } if (u) { pick.delete(u.dataset.un); draw(); }
+      if (e.target.id === "dmx") $("#dmform").innerHTML = ""; };
+    $("#dmq").oninput = draw; $("#dmas").onchange = () => { pick.delete($("#dmas").value); draw(); }; draw();
+    $("#dmf").onsubmit = async e => { e.preventDefault(); const b = $("#dmgo"); b.disabled = true; $("#dme").textContent = "";
+      try { const r = await api("/chat/new", {method: "POST", body: JSON.stringify({as: $("#dmas").value, to: [...pick], text: $("#dmt").value, name: $("#dmn").value})});
+        S.D.spaces.push(r.chat); toast("Chat started. It shows up in the server within a minute."); location.hash = "#/dm/" + r.space; }
+      catch (err) { $("#dme").textContent = err.message; b.disabled = false; } };
+    $("#dmq").focus();
+  };
+  if ($("#newdm")) $("#newdm").onclick = open;
+  if (S.me && (q.get("new") || q.get("to"))) open();
 }
 async function pgChat(id) {
+  if (!space(id) || (S.chatWas || {})[id]) await chatSpaces();
+  if ((S.chatWas || {})[id]) { location.replace("#/dm/" + S.chatWas[id]); return; }
   const s = space(id); if (!s) { app.innerHTML = `<div class="panel empty"><b>Chat not found</b><a href="#/messages">All messages</a></div>`; return; }
   const r = await api(`/feed?space=${encodeURIComponent(id)}&limit=50`);
-  const mine = S.me ? S.me.artists : [];
-  app.innerHTML = `<div class="col-m" style="max-width:760px"><a href="#/messages" class="sub" style="font-weight:700">‹ Messages</a><h1 class="h big">${esc(s.name)}</h1>
-    <div class="panel chat" id="chat">${r.posts.reverse().map(p => { const a = artist(p.artist), me = a && mine.includes(a.slug); return `<div class="bub${me ? " me" : ""}">${me ? "" : av(a ? a.name : p.author, p.avatar || (a && a.image))}<div><small>${esc(a ? a.name : p.author)} · ${ago(p.ts)}</small><p>${md(p.text || "")}</p>${(p.media || []).map(u => `<img src="${esc(u)}" alt="">`).join("")}</div></div>`; }).join("") || `<p class="sub">No messages yet.</p>`}</div>
-    ${mine.length ? `<form class="panel row" id="cf"><select class="inp" id="cas" style="width:auto" aria-label="Send as">${mine.map(x => `<option value="${esc(x)}">${esc((artist(x) || {name: x}).name)}</option>`).join("")}</select><input class="inp" id="ct" style="flex:1" maxlength="1000" placeholder="Message" aria-label="Message"><button class="btn">Send</button></form>` : ""}</div>`;
+  const opts = S.me ? asOptions(S.lastAs && S.lastAs[id] || S.me.artists.find(x => (s.members || []).includes(x)) || S.me.artists[0] || "") : [];
+  const mem = (s.members || []).map(m => artist(m)).filter(Boolean);
+  app.innerHTML = `<div class="col-m" style="max-width:760px"><a href="#/messages" class="sub" style="font-weight:700">‹ Messages</a><h1 class="h big" style="margin-bottom:4px">${esc(s.name)}</h1>
+    ${mem.length ? `<div class="mem-chips" style="margin:0 0 12px">${mem.map(a => `<a class="mchip" href="#/a/${esc(a.slug)}">${av(a.name, a.image)}${esc(a.name)}</a>`).join("")}</div>` : ""}
+    <div class="panel chat" id="chat">${r.posts.reverse().map(p => { const a = artist(p.artist), me = p.mine; return `<div class="bub${me ? " me" : ""}">${me ? "" : av(a ? a.name : p.author, p.avatar || (a && a.image))}<div><small>${esc(a ? a.name : p.author)} · ${ago(p.ts)}</small><p>${md(p.text || "")}</p>${(p.media || []).map(u => mediaEl(u, "")).join("")}</div></div>`; }).join("") || `<p class="sub">No messages yet.</p>`}</div>
+    ${S.me ? `<form class="panel row chat-in" id="cf"><select class="inp" id="cas" aria-label="Send as">${opts.join("")}</select><input class="inp" id="ct" placeholder="Message" maxlength="2000" aria-label="Message"><button class="btn">Send</button></form>`
+      : `<p class="note"><a href="#/signin">Sign in</a> to reply.</p>`}</div>`;
   $("#chat").scrollTop = 1e9;
   $("#cf") && ($("#cf").onsubmit = async e => { e.preventDefault(); const t = $("#ct").value.trim(); if (!t) return;
+    (S.lastAs ||= {})[id] = $("#cas").value;
     try { await api("/post", {method: "POST", body: JSON.stringify({space: id, as: $("#cas").value, text: t})}); pgChat(id); } catch (err) { toast(err.message); } });
 }
 function pgSection(sec, title, empty) {
@@ -1047,7 +1116,7 @@ async function route() {
     else if (seg[0] === "live") pgSection("live", "Live", "<b>No lives yet</b>Text lives from the Discord appear here.");
     else if (seg[0] === "write") pgWrite(q);
     else if (seg[0] === "social") pgSocial(q);
-    else if (seg[0] === "messages") pgMessages();
+    else if (seg[0] === "messages") await pgMessages(q);
     else if (seg[0] === "u") await pgUser(decodeURIComponent(seg[1] || ""), q);
     else if (seg[0] === "accounts") await pgAccounts(q);
     else if (seg[0] === "dm") await pgChat(decodeURIComponent(seg[1] || ""));

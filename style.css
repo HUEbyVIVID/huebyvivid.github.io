@@ -612,3 +612,40 @@ button.sx-song{background:none;border:0;padding:0;font:inherit;cursor:pointer;te
 .tt-if{z-index:2}.tt-if~.tt-cap,.tt-if~.tt-side{z-index:4}
 .tt:has(.tt-if)::after{display:none}
 .tt:has(.tt-if) .tt-cap{bottom:56px;right:74px}.tt:has(.tt-if) .tt-side{bottom:60px}
+/* comment peeks */
+.ig-peek{padding:2px 12px 0;font-size:13.5px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ig-peek b{margin-right:4px}
+.peeks{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--chip);color:inherit;text-decoration:none}
+.peek{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;line-height:1.4}.peek .av{width:24px;height:24px;font-size:10px;flex:none}
+.peek>div{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.peek-r{font-size:11px;font-weight:600;color:var(--wine)}
+.peek-more{font-size:13px;color:var(--mute);font-weight:600}
+.tw-reply{display:block;margin-top:10px;padding:8px 10px;border-left:2px solid var(--line);color:inherit;text-decoration:none}
+/* comments sheet */
+body.noscroll{overflow:hidden}
+.csheet{position:fixed;inset:0;z-index:200;background:rgba(10,2,8,.55);display:flex;align-items:flex-end;justify-content:center}
+.cs-in{width:min(560px,100%);max-height:78vh;display:flex;flex-direction:column;background:var(--card);color:var(--ink);border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.3);animation:csup .22s ease-out}
+@media (min-width:821px){.csheet{align-items:center}.cs-in{border-radius:18px;max-height:82vh}}
+@keyframes csup{from{transform:translateY(40px);opacity:.4}}
+@media (prefers-reduced-motion:reduce){.cs-in{animation:none}}
+.cs-hd{display:flex;align-items:center;justify-content:center;position:relative;padding:14px;border-bottom:1px solid var(--line);font-size:15px}
+.cs-x{position:absolute;right:10px;top:8px;width:32px;height:32px;border:0;background:none;font-size:24px;color:inherit;cursor:pointer;border-radius:50%}.cs-x:hover{background:var(--chip)}
+.cs-list{overflow:auto;padding:8px 16px;flex:1}
+.cs-c{display:flex;gap:10px;padding:10px 0;align-items:flex-start}.cs-c .av{width:34px;height:34px;flex:none}
+.cs-b{flex:1;min-width:0;font-size:14px}.cs-b p{margin:2px 0 0;line-height:1.4}.cs-t{color:var(--mute);font-size:12.5px}
+.cs-l{display:flex;flex-direction:column;align-items:center;color:var(--mute);font-size:11px}.cs-l svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8}
+.cs-rest{text-align:center}
+.cs-f{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.cs-f .av{width:32px;height:32px;flex:none}
+.cs-f select{width:auto;max-width:130px;padding:7px 8px;font-size:13px}.cs-f input{flex:1;padding:9px 12px}
+.cs-send{border:0;background:none;color:var(--wine);font-weight:700;cursor:pointer;font-size:14px}
+.cs-open{display:block;text-align:center;padding:0 0 12px;font-size:12.5px;color:var(--mute)}
+.cs-tiktok .cs-hd{border:0;font-size:13.5px}.cs-tiktok .cs-send{color:#fe2c55}
+.cs-instagram .cs-send{color:#0095f6}.cs-twitter .cs-send{color:#1d9bf0}
+/* dms */
+.dm-new .dm-picked{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.dm-new .dm-picked:empty{display:none}
+.dm-new .mchip{border:0;cursor:pointer;font:inherit;font-size:13px}
+.dm-list{max-height:260px;overflow:auto;margin-top:6px;border:1px solid var(--line);border-radius:12px}
+.dm-list button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dm-list button:hover,.dm-list button[aria-selected="true"]{background:var(--chip)}.dm-list button>span:not(.av){flex:1;display:flex;flex-direction:column}.dm-list .av{flex:none}.dm-list small{color:var(--mute)}
+.dm-list .av{width:30px;height:30px}
+.gc-av{position:relative;background:none!important;width:40px;height:40px}.gc-av .av{position:absolute;width:28px;height:28px;border:2px solid var(--card)}.gc-av .av:first-child{left:0;top:0}.gc-av .av:nth-child(2){right:0;bottom:0}
+.chat-in{gap:8px;flex-wrap:nowrap}.chat-in select{width:auto;max-width:170px}.chat-in input{flex:1}
+.bub video,.bub img{max-width:260px;border-radius:12px;display:block;margin-top:6px}
