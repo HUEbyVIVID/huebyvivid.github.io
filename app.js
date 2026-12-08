@@ -90,7 +90,7 @@ function snsCard(p, plat, full) {
       ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}
       <div class="sx-act tw-act">${cm}<span class="tw-rt" aria-hidden="true">${SI.rt}</span>${like}${sh}</div></div></div>`);
   if (plat === "tiktok") return wrap(`
-    <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">` : `<div class="tt-bg tt-plain"></div>`}
+    <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">${m.length > 1 ? `<span class="tt-n">1/${m.length}</span>` : ""}` : `<div class="tt-bg tt-plain"></div>`}
       <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}${sh}</div>
       <div class="tt-cap">${L(`<b>@${esc(h)}</b>`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
   if (plat === "youtube") return wrap(`
@@ -117,7 +117,7 @@ function postCard(p, full = false) {
     ${p.title ? `<h2 class="post-title">${esc(p.title)}</h2>` : ""}
     ${body.trim() ? `<div class="post-body">${md(body.trim())}</div>` : ""}
     ${tr && body !== text ? `<button class="trans" type="button" aria-expanded="false">See translation</button><div class="trans-t" hidden>${md(tr[1])}</div>` : ""}
-    ${m.length ? `<div class="media n${Math.min(4, m.length)}">${m.slice(0, 4).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Picture from ${esc(name)}" loading="lazy"></a>`).join("")}</div>` : ""}
+    ${m.length ? `<div class="media n${Math.min(4, m.length)}">${m.slice(0, 4).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"${i === 3 && m.length > 4 ? ` class="more-pics" data-more="+${m.length - 4}"` : ""}><img src="${esc(u)}" alt="Picture from ${esc(name)}" loading="lazy"></a>`).join("")}</div>` : ""}
     <div class="post-ft"><button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${ICON.heart}<span>${p.likes || 0}</span></button>
       <a href="#/p/${esc(p.id)}" aria-label="Comments">${ICON.chat}<span>${p.comments || 0}</span></a>
       <button type="button" class="share" aria-label="Copy link">${ICON.share}</button>
@@ -785,12 +785,14 @@ function pgWrite(q) {
     <div class="field" id="wtf" hidden><label for="wt">Title</label><input class="inp" id="wt" maxlength="200"></div>
     <div class="field" id="wsg" hidden><label for="wsn">Song (optional)</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" id="wsn" maxlength="120" placeholder="Song · Artist"><input class="inp" id="wsu" maxlength="300" placeholder="Spotify link"></div></div>
     <div class="field"><label for="wx">Post</label><textarea class="inp" id="wx" maxlength="2000" placeholder="What's happening?"></textarea></div>
-    <div class="field"><label for="wf1">Pictures (up to 4)</label><input type="file" id="wf1" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div class="thumbs" id="wth"></div></div>
+    <div class="field"><label for="wf1" id="wfl">Pictures (up to 10)</label><input type="file" id="wf1" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div class="thumbs" id="wth"></div></div>
     <p class="err" id="we" role="alert"></p>
     <div class="row" style="justify-content:space-between"><span class="note">It appears here straight away and in the Discord within a minute.</span><button class="btn" id="wgo">Post</button></div></form>`;
   if (!sp.length) { $("#wf").innerHTML = `<div class="empty"><b>Nowhere to post yet</b>Communities appear once Kairo syncs the Discord.</div>`; return; }
   const media = [];
   const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release" || s.platform === "youtube"));
+    S.maxPics = s && s.platform === "twitter" ? 4 : 10; $("#wfl").textContent = `Pictures (up to ${S.maxPics})`;
+    if (media.length > S.maxPics) { media.length = S.maxPics; thumbs(); }
     $("#wsg").hidden = !(s && (s.platform === "instagram" || s.platform === "tiktok"));
     if (s && s.section === "notice" && S.me.staff && !$("#was").dataset.touched) $("#was").value = "@me"; };
   $("#was").onchange = () => { $("#was").dataset.touched = 1; };
@@ -798,7 +800,7 @@ function pgWrite(q) {
   const thumbs = () => { $("#wth").innerHTML = media.map((u, i) => `<div><img src="${esc(u)}" alt="Picture ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove picture ${i + 1}">×</button></div>`).join(""); };
   $("#wth").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { media.splice(+b.dataset.i, 1); thumbs(); } };
   $("#wf1").onchange = async e => {
-    for (const f of [...e.target.files].slice(0, 4 - media.length)) {
+    for (const f of [...e.target.files].slice(0, (S.maxPics || 10) - media.length)) {
       $("#we").textContent = "Uploading " + f.name + "…";
       try { const r = await api("/upload", {method: "POST", body: f, headers: {"Content-Type": f.type}}); media.push(r.url); thumbs(); $("#we").textContent = ""; }
       catch (err) { $("#we").textContent = err.message; }

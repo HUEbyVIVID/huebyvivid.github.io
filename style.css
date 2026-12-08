@@ -489,3 +489,5 @@ a.tab{display:inline-flex;align-items:center;text-decoration:none}
 .bn-side{object-fit:contain;height:auto;max-height:220px;width:auto;max-width:320px;padding:0;background:none;box-shadow:none;filter:drop-shadow(0 16px 34px rgba(30,0,20,.35));border-radius:0}
 .bn-side.boxed{object-fit:cover;width:320px;height:200px;max-height:none;filter:none;box-shadow:0 20px 50px rgba(30,0,20,.35);border-radius:var(--r2)}
 .post.sx-instagram,.post.sx-tiktok{width:100%}
+.media a.more-pics{position:relative}.media a.more-pics::after{content:attr(data-more);position:absolute;inset:0;display:grid;place-items:center;background:rgba(20,4,12,.55);color:#fff;font-size:26px;font-weight:700}
+.tt-n{position:absolute;top:12px;right:12px;z-index:2;padding:3px 9px;border-radius:99px;background:rgba(0,0,0,.5);color:#fff;font-size:12px;font-weight:600}
