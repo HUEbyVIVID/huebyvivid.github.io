@@ -16,6 +16,8 @@ async function api(path, o = {}) {
 }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
 const artist = slug => (S.D.artists || []).find(a => a.slug === slug);
+const isStaff = a => a.kind === "staff" || /\b(ceo|founder|co-founder|producer|director|manager|secretary|staff|executive|chairman|president|officer)\b/i.test(a.position || "");
+const artistsOnly = () => (S.D.artists || []).filter(a => !a.hidden && !isStaff(a)), staffOnly = () => (S.D.artists || []).filter(a => !a.hidden && isStaff(a));
 const space = id => (S.D.spaces || []).find(s => s.id === id);
 const spaceName = s => s ? s.name.replace(/^\[weverse\]\s*/i, "") : "";
 const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
@@ -102,12 +104,14 @@ async function feedInto(el, q, empty) {
   try { await load(); } catch (e) { el.innerHTML = `<div class="panel empty"><b>Couldn't load posts</b>${esc(e.message)}</div>`; }
 }
 function artistsCol() {
-  const list = (S.D.artists || []).filter(a => !a.hidden);
-  return `<div class="panel"><h2 class="h">Artists</h2><div class="alist">${list.slice(0, 12).map(a => `<a href="#/a/${esc(a.slug)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || a.label || "")}</small></span></a>`).join("")}
-    ${list.length > 12 ? `<a href="#/artists"><span><b>All ${list.length} artists</b></span></a>` : ""}</div></div>`;
+  const row = a => `<a href="#/a/${esc(a.slug)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || a.label || "")}</small></span></a>`;
+  const list = artistsOnly(), staff = staffOnly();
+  return `<div class="panel"><h2 class="h">Artists</h2><div class="alist">${list.slice(0, 12).map(row).join("") || `<p class="sub" style="margin:4px 8px">No one has debuted yet.</p>`}
+    ${list.length > 12 ? `<a href="#/artists"><span><b>All ${list.length} artists</b></span></a>` : ""}</div>
+    ${staff.length ? `<h2 class="h" style="margin-top:18px;font-size:16px">The label</h2><div class="alist">${staff.map(row).join("")}</div>` : ""}</div>`;
 }
 function stories() {
-  const list = (S.D.artists || []).filter(a => !a.hidden).slice(0, 24);
+  const list = [...artistsOnly(), ...staffOnly()].slice(0, 24);
   return `<div class="stories" aria-label="Artists">${list.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name.split(" ").slice(-1)[0])}</span></a>`).join("")}</div>`;
 }
 async function sideCol(el) {
@@ -140,11 +144,13 @@ async function pgHome() {
   sideCol($("#side"));
 }
 function pgArtists() {
-  const list = (S.D.artists || []).filter(a => !a.hidden), groups = (S.D.spaces || []).filter(s => s.section === "weverse");
+  const list = artistsOnly(), staff = staffOnly(), groups = (S.D.spaces || []).filter(s => s.section === "weverse");
+  const card = a => `<a class="acard" href="#/a/${esc(a.slug)}"><div class="ph">${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : esc(initials(a.name))}</div><div class="t"><b>${esc(a.name)}</b><small>${esc(a.position || a.label || "")}</small></div></a>`;
   app.innerHTML = `<h1 class="h big">Artists</h1>
     ${groups.length ? `<h2 class="h" style="margin-top:22px">Communities</h2><div class="agrid" style="margin-top:12px">${groups.map(s => `<a class="acard" href="#/s/${esc(s.id)}"><div class="ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</div><div class="t"><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></div></a>`).join("")}</div>` : ""}
-    <h2 class="h" style="margin-top:26px">Everyone at VIVID</h2>
-    <div class="agrid" style="margin-top:12px">${list.map(a => `<a class="acard" href="#/a/${esc(a.slug)}"><div class="ph">${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : esc(initials(a.name))}</div><div class="t"><b>${esc(a.name)}</b><small>${esc(a.position || a.label || "")}</small></div></a>`).join("") || `<div class="panel empty"><b>No artists yet</b>They'll appear once Kairo syncs the roster.</div>`}</div>`;
+    <h2 class="h" style="margin-top:26px">Artists</h2>
+    ${list.length ? `<div class="agrid" style="margin-top:12px">${list.map(card).join("")}</div>` : `<div class="panel empty" style="margin-top:12px"><b>No artists yet</b>VIVID's first group hasn't debuted. Artists appear here once they're signed.</div>`}
+    ${staff.length ? `<h2 class="h" style="margin-top:30px">The label</h2><p class="sub" style="margin:4px 0 0">The people running VIVID Entertainment.</p><div class="agrid" style="margin-top:12px">${staff.map(card).join("")}</div>` : ""}`;
 }
 function pgArtist(slug) {
   const a = artist(slug);
