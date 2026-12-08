@@ -518,3 +518,5 @@ a.tab{display:inline-flex;align-items:center;text-decoration:none}
 .bn-prev-in{position:absolute;left:0;top:0;transform-origin:0 0}
 .bn-prev-in .bn{margin:0!important;width:1200px!important;max-width:none!important}
 .bn-prev-in .bn-side{display:block!important}
+.vb{width:15px;height:15px;vertical-align:-2px;margin-left:3px;flex:none;display:inline-block}
+.prof-name .vb{width:22px;height:22px;vertical-align:-3px}

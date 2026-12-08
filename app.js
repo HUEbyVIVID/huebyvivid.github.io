@@ -62,6 +62,7 @@ const SI = {
   rt: '<svg viewBox="0 0 24 24"><path d="M7 7h11v6M17 17H6v-6"/><path d="M15 4l3 3-3 3M9 20l-3-3 3-3"/></svg>',
   note: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'};
+const VBADGE = `<svg class="vb" viewBox="0 0 24 24" role="img" aria-label="Verified"><path d="M12 1.5l2.6 1.9 3.2-.2 1 3 2.7 1.8-.9 3.1.9 3.1-2.7 1.8-1 3-3.2-.2L12 22.5l-2.6-1.9-3.2.2-1-3-2.7-1.8.9-3.1-.9-3.1 2.7-1.8 1-3 3.2.2z" fill="#3897f0"/><path d="M8 12.3l2.7 2.7L16.2 9.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const nfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
 function snsCard(p, plat, full) {
   const a = p.artist && artist(p.artist), name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
@@ -78,7 +79,7 @@ function snsCard(p, plat, full) {
   const songLine = song ? (song.url ? `<a class="sx-song" href="${esc(song.url)}" target="_blank" rel="noopener">${SI.note}<span>${esc(song.name)}</span></a>` : `<span class="sx-song">${SI.note}<span>${esc(song.name)}</span></span>`) : "";
   const wrap = inner => `<article class="post sns sx sx-${plat}" data-id="${esc(p.id)}">${inner}</article>`;
   if (plat === "instagram") return wrap(`
-    <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>`)}${songLine}</div>${syn}${rm}</header>
+    <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>${p.verified ? VBADGE : ""}`)}${songLine}</div>${syn}${rm}</header>
     ${m.length ? `<div class="ig-wrap"><div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<button type="button" class="ig-nav prev" aria-label="Previous picture" hidden>‹</button><button type="button" class="ig-nav next" aria-label="Next picture">›</button><div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>` : `<div class="ig-txt">${md(text)}</div>`}
     <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><button type="button" class="sx-save" aria-label="Save">${SI.save}</button></div>
     <div class="ig-likes">${p.likes ? `${nfmt(p.likes)} ${p.likes === 1 ? "like" : "likes"}` : "Be the first to like this"}</div>
@@ -87,17 +88,17 @@ function snsCard(p, plat, full) {
     <time class="ig-t">${t}</time>`);
   if (plat === "twitter") return wrap(`
     <div class="tw">${L(av(name, img), "sx-av")}<div class="tw-main">
-      <div class="tw-hd">${L(`<b>${esc(name)}</b>`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
+      <div class="tw-hd">${L(`<b>${esc(name)}</b>${p.verified ? VBADGE : ""}`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
       ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}
       <div class="sx-act tw-act">${cm}<span class="tw-rt" title="Reposts">${SI.rt}${p.shares ? `<span>${nfmt(p.shares)}</span>` : ""}</span>${like}${p.views ? `<span class="tw-v" title="Views"><svg viewBox="0 0 24 24"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/></svg><span>${nfmt(p.views)}</span></span>` : ""}${sh}</div></div></div>`);
   if (plat === "tiktok") return wrap(`
     <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">${m.length > 1 ? `<span class="tt-n">1/${m.length}</span>` : ""}` : `<div class="tt-bg tt-plain"></div>`}
       <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.share}<span>${nfmt(p.shares || 0)}</span></button></div>${p.views ? `<span class="tt-views">▶ ${nfmt(p.views)}</span>` : ""}
-      <div class="tt-cap">${L(`<b>@${esc(h)}</b>`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
+      <div class="tt-cap">${L(`<b>@${esc(h)}</b>${p.verified ? VBADGE : ""}`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
   if (plat === "youtube") return wrap(`
     <a class="yt-thumb" href="#/p/${esc(p.id)}">${m.length ? `<img src="${esc(m[0])}" alt="" loading="lazy">` : `<div class="yt-plain"></div>`}<span class="yt-play">${SI.play}</span></a>
     <div class="yt-meta">${L(av(name, img), "sx-av")}<div><a class="yt-title" href="#/p/${esc(p.id)}">${esc(p.title || text.split("\n")[0] || "Untitled")}</a>
-      <div class="yt-sub">${L(esc(name))} · ${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"} · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
+      <div class="yt-sub">${L(esc(name) + (p.verified ? VBADGE : ""))} · ${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"} · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
     <div class="sx-act yt-act">${like}${cm}${sh}${rm}</div>`);
   return "";
 }
@@ -686,7 +687,7 @@ async function pgUser(id, q) {
   const plats = (S.D.spaces || []).filter(s => s.section === "sns"), cur = q.get("on") || "";
   app.innerHTML = `<div class="col-m prof" style="max-width:760px"><div class="panel prof-card"><div class="prof-ban"${r.banner ? ` style="background-image:url('${esc(r.banner)}')"` : ""}></div>
       <div class="prof-top">${av(r.name, r.avatar, "prof-av")}<div class="row">${r.mine ? `<a class="btn ghost sm" href="#/accounts?edit=${encodeURIComponent(r.id)}">Edit profile</a>` : `<button class="btn sm${r.isFollowing ? " ghost" : ""}" id="fol" type="button">${r.isFollowing ? "Following" : "Follow"}</button>`}</div></div>
-      <h1 class="prof-name">${esc(r.name)}${r.kind === "oc" ? ` <span class="verif" title="VIVID artist">✓</span>` : ""}</h1><div class="sub">@${esc(r.handle)}${r.kind === "oc" ? "" : " · fan account"}</div>
+      <h1 class="prof-name">${esc(r.name)}${r.verified ? ` ${VBADGE}` : ""}</h1><div class="sub">@${esc(r.handle)}${r.kind === "oc" ? "" : " · fan account"}</div>
       ${r.bio ? `<p class="prof-bio">${md(r.bio)}</p>` : ""}${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener" class="prof-link">${esc(r.link.replace(/^https?:\/\//, ""))}</a>` : ""}
       <div class="prof-stats"><span><b>${fmtN(r.posts)}</b> posts</span><span><b id="folc">${fmtN(r.followers)}</b> followers</span><span><b>${fmtN(r.following)}</b> following</span></div></div>
     <div class="tabs"><a class="tab${cur ? "" : " on"}" href="#/u/${encodeURIComponent(id)}">All</a>${plats.map(s => `<a class="tab${cur === s.platform ? " on" : ""}" href="#/u/${encodeURIComponent(id)}?on=${esc(s.platform)}">${esc(PLAT[s.platform])}</a>`).join("")}</div>
@@ -800,7 +801,8 @@ async function pgPost(id) {
 function folPanel(r) {
   const box = $("#folb"), T = [["flop", "Flop"], ["mediocre", "Mediocre"], ["solid", "Solid"], ["popular", "Popular"], ["viral", "Viral"]];
   const paint = () => { const f = r.fol;
-    box.innerHTML = `<div class="row" style="justify-content:space-between"><h2 class="h" style="margin:0">Followers and following</h2><label class="eng-sw"><input type="checkbox" id="fon"${f.on ? " checked" : ""}> Show made-up numbers</label></div>
+    box.innerHTML = `<div class="row" style="justify-content:space-between"><h2 class="h" style="margin:0">Verification and followers</h2><label class="eng-sw"><input type="checkbox" id="fon"${f.on ? " checked" : ""}> Show made-up numbers</label></div>
+      <label class="eng-sw" style="margin:8px 0 2px"><input type="checkbox" id="fver"${r.verified ? " checked" : ""}> Verified ${VBADGE}</label>
       <p class="note">Staff only. ${f.auto ? "Set automatically from the default level." : `Level: <b>${esc((T.find(t => t[0] === f.tier) || ["", "Custom"])[1])}</b>.`} Real follows on HUE are added on top.</p>
       <div class="row eng-tiers">${T.map(([k, l]) => `<button type="button" class="btn ghost sm${f.tier === k && !f.auto ? " on" : ""}" data-fgen="${k}">${l}</button>`).join("")}</div>
       <div class="eng-grid" style="grid-template-columns:1fr 1fr"><label class="eng-n"><span>Followers</span><input class="inp" type="number" min="0" id="ffo" value="${+f.followers || 0}"></label><label class="eng-n"><span>Following</span><input class="inp" type="number" min="0" id="ffg" value="${+f.following || 0}"></label></div>
@@ -810,7 +812,8 @@ function folPanel(r) {
   box.onclick = e => { const g = e.target.closest("[data-fgen]"); if (g) return send({action: "gen", tier: g.dataset.fgen});
     if (e.target.id === "fsave") return send({action: "set", on: $("#fon").checked, followers: +$("#ffo").value, following: +$("#ffg").value});
     if (e.target.id === "fauto") return send({action: "auto"}); };
-  box.onchange = e => { if (e.target.id === "fon") send({action: "set", on: e.target.checked}); };
+  box.onchange = e => { if (e.target.id === "fon") send({action: "set", on: e.target.checked});
+    if (e.target.id === "fver") send({action: "verify", on: e.target.checked}).then(() => { const h1 = $(".prof-name"); h1.querySelector(".vb")?.remove(); if (r.verified) h1.insertAdjacentHTML("beforeend", " " + VBADGE); }); };
   paint();
 }
 function engPanel(p) {
