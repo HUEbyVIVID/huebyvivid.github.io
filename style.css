@@ -491,3 +491,19 @@ a.tab{display:inline-flex;align-items:center;text-decoration:none}
 .post.sx-instagram,.post.sx-tiktok{width:100%}
 .media a.more-pics{position:relative}.media a.more-pics::after{content:attr(data-more);position:absolute;inset:0;display:grid;place-items:center;background:rgba(20,4,12,.55);color:#fff;font-size:26px;font-weight:700}
 .tt-n{position:absolute;top:12px;right:12px;z-index:2;padding:3px 9px;border-radius:99px;background:rgba(0,0,0,.5);color:#fff;font-size:12px;font-weight:600}
+.ig-wrap{position:relative}
+.ig-nav{position:absolute;top:50%;transform:translateY(-50%);width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.88);color:#222;font-size:22px;line-height:28px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.25);z-index:2;padding:0}
+.ig-nav.prev{left:10px}.ig-nav.next{right:10px}.ig-nav[hidden]{display:none}
+.ig-dots i{pointer-events:auto;cursor:pointer}
+.sx-save.saved svg{fill:currentColor}
+.tw-v svg,.tw-rt svg{width:19px;height:19px}
+.tt-views{position:absolute;left:12px;top:12px;z-index:2;font-size:12px;font-weight:600;text-shadow:0 1px 2px #000a}
+/* staff: likes and comments panel */
+.eng-tiers{gap:6px;margin:10px 0}.eng-tiers .on{background:var(--wine);color:#fff;border-color:var(--wine)}
+.eng-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0 10px}
+.eng-n span{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}
+.eng-sw{display:inline-flex;align-items:center;gap:6px;font-size:13.5px}
+.eng-h{font-size:14px;margin:16px 0 6px}
+.eng-c{display:grid;grid-template-columns:110px 120px 1fr auto auto;gap:6px;align-items:center;margin-bottom:6px}
+.eng-c .inp{padding:7px 9px;font-size:13px}.eng-t{font-size:12px;color:var(--mute);white-space:nowrap}
+@media (max-width:640px){.eng-grid{grid-template-columns:1fr 1fr}.eng-c{grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding-bottom:8px}.eng-c .eng-ct{grid-column:1/-1}}

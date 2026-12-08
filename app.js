@@ -78,8 +78,8 @@ function snsCard(p, plat, full) {
   const wrap = inner => `<article class="post sns sx sx-${plat}" data-id="${esc(p.id)}">${inner}</article>`;
   if (plat === "instagram") return wrap(`
     <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>`)}${songLine}</div>${syn}${rm}</header>
-    ${m.length ? `<div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}` : `<div class="ig-txt">${md(text)}</div>`}
-    <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><span class="sx-save" aria-hidden="true">${SI.save}</span></div>
+    ${m.length ? `<div class="ig-wrap"><div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<button type="button" class="ig-nav prev" aria-label="Previous picture" hidden>‹</button><button type="button" class="ig-nav next" aria-label="Next picture">›</button><div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>` : `<div class="ig-txt">${md(text)}</div>`}
+    <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><button type="button" class="sx-save" aria-label="Save">${SI.save}</button></div>
     <div class="ig-likes">${nfmt(p.likes)} likes</div>
     ${m.length && text ? `<div class="ig-cap">${L(`<b>${esc(h)}</b>`)} ${md(text)}</div>` : ""}
     ${p.comments ? `<a class="ig-more" href="#/p/${esc(p.id)}">View ${p.comments === 1 ? "1 comment" : `all ${p.comments} comments`}</a>` : ""}
@@ -88,15 +88,15 @@ function snsCard(p, plat, full) {
     <div class="tw">${L(av(name, img), "sx-av")}<div class="tw-main">
       <div class="tw-hd">${L(`<b>${esc(name)}</b>`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
       ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}
-      <div class="sx-act tw-act">${cm}<span class="tw-rt" aria-hidden="true">${SI.rt}</span>${like}${sh}</div></div></div>`);
+      <div class="sx-act tw-act">${cm}<span class="tw-rt" title="Reposts">${SI.rt}${p.shares ? `<span>${nfmt(p.shares)}</span>` : ""}</span>${like}${p.views ? `<span class="tw-v" title="Views"><svg viewBox="0 0 24 24"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-11"/></svg><span>${nfmt(p.views)}</span></span>` : ""}${sh}</div></div></div>`);
   if (plat === "tiktok") return wrap(`
     <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">${m.length > 1 ? `<span class="tt-n">1/${m.length}</span>` : ""}` : `<div class="tt-bg tt-plain"></div>`}
-      <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}${sh}</div>
+      <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.share}<span>${nfmt(p.shares || 0)}</span></button></div>${p.views ? `<span class="tt-views">▶ ${nfmt(p.views)}</span>` : ""}
       <div class="tt-cap">${L(`<b>@${esc(h)}</b>`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
   if (plat === "youtube") return wrap(`
     <a class="yt-thumb" href="#/p/${esc(p.id)}">${m.length ? `<img src="${esc(m[0])}" alt="" loading="lazy">` : `<div class="yt-plain"></div>`}<span class="yt-play">${SI.play}</span></a>
     <div class="yt-meta">${L(av(name, img), "sx-av")}<div><a class="yt-title" href="#/p/${esc(p.id)}">${esc(p.title || text.split("\n")[0] || "Untitled")}</a>
-      <div class="yt-sub">${L(esc(name))} · ${nfmt(p.likes)} likes · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
+      <div class="yt-sub">${L(esc(name))} · ${p.views ? nfmt(p.views) + " views" : nfmt(p.likes) + " likes"} · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
     <div class="sx-act yt-act">${like}${cm}${sh}${rm}</div>`);
   return "";
 }
@@ -135,6 +135,10 @@ document.addEventListener("click", async e => {
     const b = e.target.closest(".like");
     try { const r = await api("/like", {method: "POST", body: JSON.stringify({id})}); b.classList.toggle("liked", r.liked); b.setAttribute("aria-pressed", r.liked); b.querySelector("span").textContent = r.likes; }
     catch (err) { toast(err.message); }
+  } else if (e.target.closest(".sx-save")) {
+    if (!S.me) return toast("Sign in with Discord to save posts.");
+    const b = e.target.closest(".sx-save");
+    try { const r = await api("/save", {method: "POST", body: JSON.stringify({id})}); b.classList.toggle("saved", r.saved); toast(r.saved ? "Saved. Find it under Me → Saved." : "Removed from Saved."); } catch (err) { toast(err.message); }
   } else if (e.target.closest(".share")) {
     const u = location.href.split("#")[0] + "#/p/" + id;
     try { await navigator.clipboard.writeText(u); toast("Link copied."); } catch { prompt("Copy this link:", u); }
@@ -145,8 +149,13 @@ document.addEventListener("click", async e => {
   }
 });
 
-document.addEventListener("scroll", e => { const g = e.target.closest && e.target.closest(".ig-pics"); if (!g) return;
-  const i = Math.round(g.scrollLeft / g.clientWidth); g.nextElementSibling?.querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k === i)); }, true);
+const igSync = g => { const i = Math.round(g.scrollLeft / g.clientWidth), n = g.children.length, box = g.parentElement;
+  box.querySelectorAll(".ig-dots i").forEach((d, k) => d.classList.toggle("on", k === i));
+  const pv = box.querySelector(".ig-nav.prev"), nx = box.querySelector(".ig-nav.next"); if (pv) pv.hidden = i <= 0; if (nx) nx.hidden = i >= n - 1; };
+document.addEventListener("scroll", e => { const g = e.target.closest && e.target.closest(".ig-pics"); if (g) igSync(g); }, true);
+document.addEventListener("click", e => { const b = e.target.closest(".ig-nav"); if (!b) return; e.stopPropagation();
+  const g = b.parentElement.querySelector(".ig-pics"); g.scrollBy({left: (b.classList.contains("next") ? 1 : -1) * g.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); setTimeout(() => igSync(g), 400); }, true);
+document.addEventListener("click", e => { const d = e.target.closest(".ig-dots i"); if (!d) return; const box = d.closest(".sx"), g = box.querySelector(".ig-pics"); g.scrollTo({left: [...d.parentElement.children].indexOf(d) * g.clientWidth, behavior: "smooth"}); });
 // ---------------------------------------------------------------- feeds
 async function feedInto(el, q, empty) {
   el.innerHTML = `<div class="skel"></div><div class="skel"></div>`;
@@ -197,6 +206,7 @@ const SITE_DEFAULT = {v: 2,
     light: {bg: "#F7F1F4", card: "#FFFFFF", ink: "#24101A"}, dark: {bg: "#170A11", card: "#22121B", ink: "#F4EAF0"}},
   nav: NAV.map(([id, label]) => ({id, label, on: true})),
   bar: {on: false, text: "", link: ""},
+  eng: {auto: true, artist: "solid", fan: "", official: "popular"},
   banner: {interval: 6, height: "m", slides: [{id: "s1", kind: "notice", on: true}, {id: "s2", kind: "release", on: true}, {id: "s3", kind: "welcome", on: true}]},
   sections: ["hero", "live", "featured", "comms", "latest", "relnot", "people"].map(id => ({id, on: true, size: "m"})),
   featured: []};
@@ -212,7 +222,7 @@ function siteCfg(src) {
     if (Array.isArray(s.sections)) { const k = s.sections.filter(x => SECTIONS[x.id]).map(x => ({...x, title: (s.titles || {})[x.id]})); c.sections = [...k, ...c.sections.filter(d => !k.some(x => x.id === d.id))]; }
     return c;
   }
-  for (const k of ["brand", "bar", "banner"]) Object.assign(c[k], s[k] || {});
+  for (const k of ["brand", "bar", "banner", "eng"]) Object.assign(c[k], s[k] || {});
   Object.assign(c.look, s.look || {}); c.look.light = {...SITE_DEFAULT.look.light, ...((s.look || {}).light || {})}; c.look.dark = {...SITE_DEFAULT.look.dark, ...((s.look || {}).dark || {})};
   if (Array.isArray(s.nav)) c.nav = [...s.nav.filter(n => NAV.some(x => x[0] === n.id)), ...c.nav.filter(d => !s.nav.some(n => n.id === d.id))];
   if (Array.isArray(s.sections)) c.sections = [...s.sections.filter(x => SECTIONS[x.id] || CUSTOM_TYPES[x.type]), ...c.sections.filter(d => !s.sections.some(x => x.id === d.id))];
@@ -435,7 +445,7 @@ const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
 function setP(o, p, v) { const ks = p.split("."), last = ks.pop(); const t = ks.reduce((a, k) => a[k], o); t[last] = v; }
 const KIND_OPTS = [["custom", "My own banner"], ["notice", "Latest VIVID notice"], ["release", "Latest release"], ["welcome", "Welcome to HUE"], ["artist", "An artist or staff member"], ["space", "A community"], ["post", "A post"]];
 const pickOpts = kind => kind === "artist" ? (S.D.artists || []).map(a => [a.slug, a.name]) : kind === "space" ? (S.D.spaces || []).filter(s => s.section === "weverse").map(s => [s.id, spaceName(s)]) : [];
-const ED_TABS = [["banner", "Banners"], ["home", "Home sections"], ["featured", "Featured"], ["look", "Colours and fonts"], ["brand", "Logo, menu and footer"], ["bar", "Announcement bar"]];
+const ED_TABS = [["banner", "Banners"], ["home", "Home sections"], ["featured", "Featured"], ["look", "Colours and fonts"], ["brand", "Logo, menu and footer"], ["bar", "Announcement bar"], ["eng", "Likes and comments"]];
 function edTabHtml(t, d) {
   if (t === "banner") return `<p class="note">These swipe across the top of Home. Pick what each one shows: your own text and picture, or something live from HUE. Text you type overrides what's pulled in automatically.</p>
     <div class="g2">${fld("Change every (seconds)", "banner.interval", d.banner.interval, {type: "range", min: 3, max: 15, step: 1, show: v => v + "s"})}${fld("Height", "banner.height", d.banner.height, {type: "select", opts: [["s", "Short"], ["m", "Medium"], ["l", "Tall"], ["xl", "Full screen"]]})}</div>
@@ -477,6 +487,13 @@ function edTabHtml(t, d) {
     <h3 class="dh">Menu</h3><p class="note">Rename, reorder or hide the menu links.</p>
     ${d.nav.map((n, i) => `<div class="navrow"><div class="row ed-mini"><button type="button" data-nv="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-nv="down" data-i="${i}"${i < d.nav.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button></div>${fld(NAV.find(x => x[0] === n.id)[1], `nav.${i}.label`, n.label, {max: 20})}${n.id === "home" ? "" : fld("Show", `nav.${i}.on`, n.on, {type: "check"})}</div>`).join("")}
     <h3 class="dh">Footer</h3>${fld("Footer text", "brand.footer", d.brand.footer, {max: 200})}`;
+  const TIER_OPTS = [["flop", "Flop"], ["mediocre", "Mediocre"], ["solid", "Solid"], ["popular", "Popular"], ["viral", "Viral"]];
+  if (t === "eng") return `<p class="note">Gives new posts made-up likes, comments, views and reposts, plus a few comments from invented fans. The numbers climb over the first hours like a real post. Staff can change any post's numbers from the post itself.</p>
+    ${fld("Add numbers to new posts automatically", "eng.auto", d.eng.auto, {type: "check"})}
+    <div class="g2">${fld("Artist posts", "eng.artist", d.eng.artist, {type: "select", opts: TIER_OPTS})}${fld("VIVID, owner and staff posts", "eng.official", d.eng.official, {type: "select", opts: TIER_OPTS})}</div>
+    ${fld("Fan account posts", "eng.fan", d.eng.fan, {type: "select", opts: [["", "Mostly flop, sometimes mediocre"], ...TIER_OPTS]})}
+    <p class="note">Artists with more fans get bigger numbers at the same level. Save first, then:</p>
+    <div class="row"><button type="button" class="btn ghost sm" data-engall="fillall">Add numbers to every post that has none</button><button type="button" class="btn ghost sm" data-engall="clearall">Remove all made-up numbers</button></div>`;
   if (t === "bar") return `<p class="note">A strip at the very top of Home.</p>${fld("Show the bar", "bar.on", d.bar.on, {type: "check"})}${fld("Text", "bar.text", d.bar.text, {ph: "Wysteria's debut teaser drops Friday"})}${fld("Link (optional)", "bar.link", d.bar.link, {ph: "#/releases or https://…"})}`;
   return "";
 }
@@ -523,6 +540,8 @@ function openEditor(focus) {
     if (e.target === el || e.target.id === "dx") { el.remove(); renderHome(); return; }
     if (e.target.id === "dsave") return saveSite(e);
     const tb = e.target.closest("[data-tab]"); if (tb) { S.edTab = tb.dataset.tab; paint(); return; }
+    const ea = e.target.closest("[data-engall]"); if (ea) { if (ea.dataset.engall === "clearall" && !confirm("Remove the made-up numbers and comments from every post?")) return;
+      ea.disabled = true; api("/eng", {method: "POST", body: JSON.stringify({action: ea.dataset.engall})}).then(r => toast(`Done: ${r.n} posts.`)).catch(err => toast(err.message)).finally(() => ea.disabled = false); return; }
     const cl = e.target.closest("[data-clear]"); if (cl) { setP(d, cl.dataset.clear, ""); paint(); refresh(); return; }
     const mv = (arr, i, dir) => { const j = i + dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
     const sl = e.target.closest("[data-sl]"); if (sl) { const A = d.banner.slides, i = +sl.dataset.i, a = sl.dataset.sl;
@@ -745,12 +764,13 @@ async function pgPost(id) {
   let r; try { r = await api("/post?id=" + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="panel empty"><b>Post not found</b>${esc(e.message)}</div>`; return; }
   const p = r.post;
   const opts = asOptions();
-  app.innerHTML = `<div class="col-m" style="max-width:760px;margin:0 auto"><a href="javascript:history.back()" class="sub" style="font-weight:700">‹ Back</a>${postCard(p, true)}${staffPinBtns("post", p.id)}
+  app.innerHTML = `<div class="col-m" style="max-width:760px;margin:0 auto"><a href="javascript:history.back()" class="sub" style="font-weight:700">‹ Back</a>${postCard(p, true)}${staffPinBtns("post", p.id)}${S.me && S.me.staff && p.section !== "notice" ? `<section class="panel eng-box" id="engb"></section>` : ""}
     <section class="panel"><h2 class="h">Comments</h2><div class="cmts" id="cmts">${r.comments.map(cmtHtml).join("") || `<p class="sub" id="nocmt">No comments yet.</p>`}</div>
     ${S.me ? `<form id="cf" style="margin-top:12px"><div class="row">${opts.length > 1 ? `<label class="sr" for="cas">Comment as</label><select class="inp" id="cas" style="width:auto">${opts.join("")}</select>` : ""}</div>
       <label class="sr" for="ct">Your comment</label><textarea class="inp" id="ct" maxlength="1000" placeholder="Write a comment" style="min-height:80px;margin-top:8px"></textarea>
       <div class="row" style="margin-top:8px;justify-content:space-between"><span class="note">Your comment is also posted in the Discord thread.</span><button class="btn">Comment</button></div></form>`
       : `<p class="note" style="margin-top:12px"><a href="#/signin">Sign in with Discord</a> to comment.</p>`}</section></div>`;
+  if ($("#engb")) engPanel(p);
   const f = $("#cf");
   if (f) f.onsubmit = async e => { e.preventDefault(); const t = $("#ct").value.trim(); if (!t) return;
     const b = f.querySelector("button"); b.disabled = true;
@@ -759,7 +779,37 @@ async function pgPost(id) {
   $("#cmts").onclick = async e => { const x = e.target.closest("[data-rmc]"); if (!x || !confirm("Remove this comment?")) return;
     try { await api("/remove", {method: "POST", body: JSON.stringify({type: "comment", id: x.dataset.rmc})}); x.closest(".cmt").remove(); } catch (err) { toast(err.message); } };
 }
+function engPanel(p) {
+  const box = $("#engb"); let e = p.eng ? JSON.parse(JSON.stringify(p.eng)) : null;
+  const T = [["flop", "Flop"], ["mediocre", "Mediocre"], ["solid", "Solid"], ["popular", "Popular"], ["viral", "Viral"]];
+  const num = (k, l) => `<label class="eng-n"><span>${l}</span><input class="inp" type="number" min="0" data-k="${k}" value="${e ? +e[k] || 0 : 0}"></label>`;
+  const mins = ms => ms < 3600e3 ? Math.round(ms / 60e3) + " min" : (ms / 3600e3).toFixed(1).replace(/\.0$/, "") + " h";
+  const paint = () => { box.innerHTML = `<div class="row" style="justify-content:space-between"><h2 class="h" style="margin:0">Likes and comments</h2>
+      ${e ? `<label class="eng-sw"><input type="checkbox" id="eon"${e.on ? " checked" : ""}> Show made-up numbers</label>` : ""}</div>
+    <p class="note">Staff only. ${e ? `Level: <b>${esc((T.find(t => t[0] === e.tier) || ["", "Custom"])[1])}</b>. These are the final numbers; the post climbs towards them${e.ramp < .01 ? " — set to show them straight away" : " over the first hours"}.` : "This post has no made-up numbers yet."}</p>
+    <div class="row eng-tiers">${T.map(([k, l]) => `<button type="button" class="btn ghost sm${e && e.tier === k ? " on" : ""}" data-gen="${k}">${l}</button>`).join("")}</div>
+    ${e ? `<div class="eng-grid">${num("likes", "Likes")}${num("comments", "Comments")}${num("shares", "Reposts and shares")}${num("views", "Views")}</div>
+      <label class="eng-sw"><input type="checkbox" id="einst"${e.ramp < .01 ? " checked" : ""}> Show the full numbers straight away</label>
+      <h3 class="eng-h">Comments from invented fans</h3>
+      <div id="efc">${(e.fc || []).map((c, i) => `<div class="eng-c" data-i="${i}"><input class="inp" data-f="name" value="${esc(c.name)}" aria-label="Name" maxlength="40"><input class="inp" data-f="handle" value="${esc(c.handle)}" aria-label="@handle" maxlength="30">
+        <input class="inp eng-ct" data-f="text" value="${esc(c.text)}" aria-label="Comment" maxlength="300"><span class="eng-t" title="Appears this long after the post">+${mins(c.dt)}</span><button type="button" class="lnk" data-del="${i}" aria-label="Delete this comment">Delete</button></div>`).join("") || `<p class="sub">None.</p>`}</div>
+      <div class="row" style="margin-top:10px;justify-content:space-between"><button type="button" class="btn ghost sm" id="eadd">Add a comment</button>
+        <span class="row"><button type="button" class="lnk" id="erep" title="Deletes the Discord copy and posts it again in the current style">Repost in Discord</button><button type="button" class="lnk" id="eclr">Remove made-up numbers</button><button type="button" class="btn sm" id="esave">Save</button></span></div>` : ""}`; };
+  const send = async body => { try { const r = await api("/eng", {method: "POST", body: JSON.stringify({id: p.id, ...body})}); e = r.eng; paint(); toast("Saved. Refresh to see it on the post."); } catch (err) { toast(err.message); } };
+  const read = () => { box.querySelectorAll("[data-k]").forEach(i => e[i.dataset.k] = +i.value || 0);
+    box.querySelectorAll(".eng-c").forEach(r => { const c = e.fc[+r.dataset.i]; r.querySelectorAll("[data-f]").forEach(i => c[i.dataset.f] = i.value); }); };
+  box.onclick = ev => { const g = ev.target.closest("[data-gen]");
+    if (g) { if (e && !confirm("Make new numbers and comments at this level? Your edits on this post will be replaced.")) return; return send({action: "gen", tier: g.dataset.gen}); }
+    const dl = ev.target.closest("[data-del]"); if (dl) { read(); e.fc.splice(+dl.dataset.del, 1); paint(); return; }
+    if (ev.target.id === "eadd") { read(); const last = e.fc.length ? e.fc[e.fc.length - 1].dt : 0; e.fc.push({name: "", handle: "", text: "", dt: last + 5 * 60e3}); paint(); box.querySelector(".eng-c:last-child [data-f=name]")?.focus(); return; }
+    if (ev.target.id === "esave") { read(); return send({action: "set", on: $("#eon").checked, instant: $("#einst").checked, likes: e.likes, comments: e.comments, shares: e.shares, views: e.views, fc: e.fc}); }
+    if (ev.target.id === "erep" && confirm("Delete this post's Discord copy and post it again?")) return api("/eng", {method: "POST", body: JSON.stringify({id: p.id, action: "repost"})}).then(() => toast("Reposting in Discord within a minute.")).catch(err => toast(err.message));
+    if (ev.target.id === "eclr" && confirm("Remove the made-up numbers and comments from this post?")) return send({action: "clear"}); };
+  box.onchange = ev => { if (ev.target.id === "eon") { read(); send({action: "set", on: ev.target.checked}); } };
+  paint();
+}
 function cmtHtml(c) {
+  if (c.fake) return `<div class="cmt">${av(c.author, "")}<div style="min-width:0;flex:1"><b>${esc(c.author)}</b> <span class="meta">@${esc(c.handle)} · ${ago(c.ts)}</span><p>${md(c.text)}</p></div></div>`;
   const a = c.artist && artist(c.artist), name = a ? a.name : c.author;
   return `<div class="cmt${a ? " artist" : ""}">${av(name, c.avatar || (a && a.image))}<div style="min-width:0;flex:1"><b>${esc(name)}</b> <span class="meta">${a ? "Artist · " : ""}${ago(c.ts)}</span>
     <p>${md(c.text)}</p>${c.mine || (S.me && S.me.staff) ? `<button class="lnk" data-rmc="${esc(c.id)}" type="button">Remove</button>` : ""}</div></div>`;
@@ -815,8 +865,9 @@ function pgWrite(q) {
 }
 function pgMe(q = new URLSearchParams()) {
   if (!S.me) return pgSignin(new URLSearchParams());
-  const u = S.me.user, tabs = `<div class="tabs me-tabs" style="max-width:640px;margin:0 auto 14px"><a class="tab${q.get("tab") === "members" ? "" : " on"}" href="#/me">You</a><a class="tab${q.get("tab") === "members" ? " on" : ""}" href="#/me?tab=members">Members</a></div>`;
+  const u = S.me.user, tabs = `<div class="tabs me-tabs" style="max-width:640px;margin:0 auto 14px"><a class="tab${q.get("tab") ? "" : " on"}" href="#/me">You</a><a class="tab${q.get("tab") === "saved" ? " on" : ""}" href="#/me?tab=saved">Saved</a><a class="tab${q.get("tab") === "members" ? " on" : ""}" href="#/me?tab=members">Members</a></div>`;
   if (q.get("tab") === "members") return pgMembers(tabs);
+  if (q.get("tab") === "saved") { app.innerHTML = tabs + `<div class="col-m" style="max-width:640px;margin:0 auto" id="svl"></div>`; return feedInto($("#svl"), {saved: 1}, "<b>Nothing saved yet</b>Tap the bookmark on a post, here or under posts in Discord."); }
   app.innerHTML = tabs + `<div class="panel" style="max-width:640px;margin:0 auto"><div class="row">${av(u.name, u.avatar)}<div><b style="font-size:18px">${esc(u.name)}</b><div class="sub">Signed in with Discord${S.me.staff ? " · Staff" : ""}</div></div></div>
     <h2 class="h" style="margin-top:22px">Your artists</h2>
     ${S.me.artists.length ? `<div class="alist">${S.me.artists.map(s => { const a = artist(s) || {name: s}; return `<a href="#/a/${esc(s)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || "")}</small></span></a>`; }).join("")}</div>`
