@@ -68,7 +68,8 @@ function snsCard(p, plat, full) {
   const h = p.handle || (name || "").toLowerCase().replace(/[^a-z0-9._]+/g, ""), prof = p.acct ? `#/u/${encodeURIComponent(p.acct)}` : a ? `#/a/${a.slug}` : "";
   const L = (x, c = "") => prof ? `<a href="${esc(prof)}" class="${c}">${x}</a>` : `<span class="${c}">${x}</span>`;
   const m = p.media || [], song = (p.extra || {}).song, text = (p.text || "").trim(), t = ago(p.ts);
-  const rm = (full && (p.mine || (S.me && S.me.staff))) ? `<button type="button" class="rm sx-rm">Delete</button>` : "";
+  const can = p.mine || (S.me && S.me.staff);
+  const rm = can ? `<details class="sx-menu"><summary aria-label="Post options">⋯</summary><div>${full ? "" : `<a href="#/p/${esc(p.id)}">${S.me && S.me.staff ? "Likes, comments and repost" : "Open post"}</a>`}<button type="button" class="rm">Delete post</button></div></details>` : "";
   const syn = p.src === "discord" ? `<span class="sx-dc" title="Posted in the VIVID Discord">Discord</span>` : "";
   const like = `<button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${SI.heart}<span>${nfmt(p.likes)}</span></button>`;
   const cm = `<a href="#/p/${esc(p.id)}" class="sx-c" aria-label="Comments">${SI.chat}<span>${nfmt(p.comments)}</span></a>`;
