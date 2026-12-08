@@ -375,3 +375,4 @@ select.inp option,select.inp optgroup{background:var(--card);color:var(--ink)}
 .inp::placeholder{color:var(--mute)}
 [data-theme="dark"]{color-scheme:dark}
 input[type=file]{color:var(--ink)}
+.app > *:not(.hero):not(.ahero):not([data-sec="hero"]){margin-left:auto!important;margin-right:auto!important}
