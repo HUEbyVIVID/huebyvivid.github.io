@@ -54,8 +54,55 @@ function md(t) {
 const ICON = {heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>', share: '<svg viewBox="0 0 24 24"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg>'};
 
+// social posts look like the app they were posted on
+const SI = {
+  heart: ICON.heart, chat: ICON.chat, share: ICON.share,
+  send: '<svg viewBox="0 0 24 24"><path d="M21 3L3 10.5l7 2.5 2.5 7z"/><path d="M21 3l-11 10"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
+  rt: '<svg viewBox="0 0 24 24"><path d="M7 7h11v6M17 17H6v-6"/><path d="M15 4l3 3-3 3M9 20l-3-3 3-3"/></svg>',
+  note: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'};
+const nfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e4 ? Math.round(n / 1e3) + "K" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n || 0);
+function snsCard(p, plat, full) {
+  const a = p.artist && artist(p.artist), name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
+  const h = p.handle || (name || "").toLowerCase().replace(/[^a-z0-9._]+/g, ""), prof = p.acct ? `#/u/${encodeURIComponent(p.acct)}` : a ? `#/a/${a.slug}` : "";
+  const L = (x, c = "") => prof ? `<a href="${esc(prof)}" class="${c}">${x}</a>` : `<span class="${c}">${x}</span>`;
+  const m = p.media || [], song = (p.extra || {}).song, text = (p.text || "").trim(), t = ago(p.ts);
+  const rm = (full && (p.mine || (S.me && S.me.staff))) ? `<button type="button" class="rm sx-rm">Delete</button>` : "";
+  const syn = p.src === "discord" ? `<span class="sx-dc" title="Posted in the VIVID Discord">Discord</span>` : "";
+  const like = `<button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${SI.heart}<span>${nfmt(p.likes)}</span></button>`;
+  const cm = `<a href="#/p/${esc(p.id)}" class="sx-c" aria-label="Comments">${SI.chat}<span>${nfmt(p.comments)}</span></a>`;
+  const sh = `<button type="button" class="share" aria-label="Copy link">${SI.share}</button>`;
+  const pics = cls => m.length ? `<div class="${cls} n${Math.min(4, m.length)}">${m.slice(0, 4).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy"></a>`).join("")}</div>` : "";
+  const songLine = song ? (song.url ? `<a class="sx-song" href="${esc(song.url)}" target="_blank" rel="noopener">${SI.note}<span>${esc(song.name)}</span></a>` : `<span class="sx-song">${SI.note}<span>${esc(song.name)}</span></span>`) : "";
+  const wrap = inner => `<article class="post sns sx sx-${plat}" data-id="${esc(p.id)}">${inner}</article>`;
+  if (plat === "instagram") return wrap(`
+    <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>`)}${songLine}</div>${syn}${rm}</header>
+    ${m.length ? `<div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}` : `<div class="ig-txt">${md(text)}</div>`}
+    <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><span class="sx-save" aria-hidden="true">${SI.save}</span></div>
+    <div class="ig-likes">${nfmt(p.likes)} likes</div>
+    ${m.length && text ? `<div class="ig-cap">${L(`<b>${esc(h)}</b>`)} ${md(text)}</div>` : ""}
+    ${p.comments ? `<a class="ig-more" href="#/p/${esc(p.id)}">View ${p.comments === 1 ? "1 comment" : `all ${p.comments} comments`}</a>` : ""}
+    <time class="ig-t">${t}</time>`);
+  if (plat === "twitter") return wrap(`
+    <div class="tw">${L(av(name, img), "sx-av")}<div class="tw-main">
+      <div class="tw-hd">${L(`<b>${esc(name)}</b>`)}<span class="tw-h">@${esc(h)} · ${t}</span>${syn}${rm}</div>
+      ${text ? `<div class="tw-txt">${md(text)}</div>` : ""}${pics("tw-pics")}
+      <div class="sx-act tw-act">${cm}<span class="tw-rt" aria-hidden="true">${SI.rt}</span>${like}${sh}</div></div></div>`);
+  if (plat === "tiktok") return wrap(`
+    <div class="tt">${m.length ? `<img class="tt-bg" src="${esc(m[0])}" alt="Video cover from @${esc(h)}" loading="lazy">` : `<div class="tt-bg tt-plain"></div>`}
+      <div class="tt-side">${L(av(name, img), "sx-av")}${like}${cm}${sh}</div>
+      <div class="tt-cap">${L(`<b>@${esc(h)}</b>`)} ${syn}${rm}${text ? `<div>${md(text)}</div>` : ""}${songLine || `<span class="sx-song">${SI.note}<span>original sound · ${esc(h)}</span></span>`}<time>${t}</time></div></div>`);
+  if (plat === "youtube") return wrap(`
+    <a class="yt-thumb" href="#/p/${esc(p.id)}">${m.length ? `<img src="${esc(m[0])}" alt="" loading="lazy">` : `<div class="yt-plain"></div>`}<span class="yt-play">${SI.play}</span></a>
+    <div class="yt-meta">${L(av(name, img), "sx-av")}<div><a class="yt-title" href="#/p/${esc(p.id)}">${esc(p.title || text.split("\n")[0] || "Untitled")}</a>
+      <div class="yt-sub">${L(esc(name))} · ${nfmt(p.likes)} likes · ${t}</div>${full && text && p.title ? `<div class="yt-desc">${md(text)}</div>` : ""}</div>${syn}</div>
+    <div class="sx-act yt-act">${like}${cm}${sh}${rm}</div>`);
+  return "";
+}
 function postCard(p, full = false) {
   const a = p.artist && artist(p.artist), sp = space(p.space);
+  if (p.section === "sns" && sp && PLAT[sp.platform]) { const c = snsCard(p, sp.platform, full); if (c) return c; }
   const role = a ? (a.position || "") : ({fan: "Fan", owner: "Owner", staff: "Staff", official: "Official"}[p.kind] || "");
   const where = p.section === "weverse" && sp ? spaceName(sp) : p.section === "notice" ? "VIVID Notice" : p.section === "release" ? "Release" : p.section === "live" ? "Live" : p.section === "sns" && sp ? PLAT[sp.platform] || "Social" : "";
   const name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
@@ -98,6 +145,8 @@ document.addEventListener("click", async e => {
   }
 });
 
+document.addEventListener("scroll", e => { const g = e.target.closest && e.target.closest(".ig-pics"); if (!g) return;
+  const i = Math.round(g.scrollLeft / g.clientWidth); g.nextElementSibling?.querySelectorAll("i").forEach((d, k) => d.classList.toggle("on", k === i)); }, true);
 // ---------------------------------------------------------------- feeds
 async function feedInto(el, q, empty) {
   el.innerHTML = `<div class="skel"></div><div class="skel"></div>`;
@@ -242,7 +291,7 @@ function bannerHtml(c, size) {
       ${x.img ? `<img class="bn-bg" src="${esc(x.img)}" alt="" ${i ? 'loading="lazy"' : ""} style="object-position:${+x.posX}% ${+x.posY}%;transform:scale(${Math.max(1, Math.min(3, +x.zoom || 1))});transform-origin:${+x.posX}% ${+x.posY}%">` : ""}<div class="bn-shade"${x.dim != null && x.dim !== "" ? ` style="background:rgba(${x.ink === "dark" ? "255,255,255" : "0,0,0"},${Math.max(0, Math.min(90, +x.dim)) / 100})"` : ""}></div>
       <div class="bn-in"><div class="bn-txt${x.ink === "dark" ? " ink-dark" : ""}">${x.eyebrow ? `<div class="eyebrow">${esc(x.eyebrow)}</div>` : ""}${x.title ? `<h1>${esc(x.title)}</h1>` : ""}${x.text ? `<p>${esc(x.text)}</p>` : ""}
         ${x.cta && x.href ? `<div class="acts"><a class="btn silver" href="${esc(x.href)}"${/^https?:/.test(x.href) ? ' target="_blank" rel="noopener"' : ""}>${esc(x.cta)}</a></div>` : ""}</div>
-        ${x.side && (!x.img || x.side !== "vivid-ent.jpg") ? `<img class="bn-side" src="${esc(x.side)}" alt="">` : ""}</div></div>`).join("")}</div>
+        ${x.side && (!x.img || x.side !== "vivid-ent.jpg") ? `<img class="bn-side${x.side === "vivid-ent.jpg" || x.sideFit === "cover" ? " boxed" : ""}" src="${esc(x.side)}" alt="">` : ""}</div></div>`).join("")}</div>
     ${slides.length > 1 ? `<button class="bn-arrow prev" type="button" aria-label="Previous banner">‹</button><button class="bn-arrow next" type="button" aria-label="Next banner">›</button>
       <div class="bn-dots">${slides.map((x, i) => `<button type="button" aria-label="Banner ${i + 1}" aria-current="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</section>`;
 }
@@ -734,6 +783,7 @@ function pgWrite(q) {
     <div class="field"><label for="wsp">Where</label><select class="inp" id="wsp">${sp.map(s => `<option value="${esc(s.id)}"${s.id === q.get("space") ? " selected" : ""}>${esc(label(s))}</option>`).join("")}</select></div>
     <div class="field"><label for="was">Post as</label><select class="inp" id="was">${asOptions(q.get("as") || "").join("")}</select></div>
     <div class="field" id="wtf" hidden><label for="wt">Title</label><input class="inp" id="wt" maxlength="200"></div>
+    <div class="field" id="wsg" hidden><label for="wsn">Song (optional)</label><div class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" id="wsn" maxlength="120" placeholder="Song · Artist"><input class="inp" id="wsu" maxlength="300" placeholder="Spotify link"></div></div>
     <div class="field"><label for="wx">Post</label><textarea class="inp" id="wx" maxlength="2000" placeholder="What's happening?"></textarea></div>
     <div class="field"><label for="wf1">Pictures (up to 4)</label><input type="file" id="wf1" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div class="thumbs" id="wth"></div></div>
     <p class="err" id="we" role="alert"></p>
@@ -741,6 +791,7 @@ function pgWrite(q) {
   if (!sp.length) { $("#wf").innerHTML = `<div class="empty"><b>Nowhere to post yet</b>Communities appear once Kairo syncs the Discord.</div>`; return; }
   const media = [];
   const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release" || s.platform === "youtube"));
+    $("#wsg").hidden = !(s && (s.platform === "instagram" || s.platform === "tiktok"));
     if (s && s.section === "notice" && S.me.staff && !$("#was").dataset.touched) $("#was").value = "@me"; };
   $("#was").onchange = () => { $("#was").dataset.touched = 1; };
   $("#wsp").onchange = upd; upd();
@@ -755,20 +806,37 @@ function pgWrite(q) {
     e.target.value = "";
   };
   $("#wf").onsubmit = async e => { e.preventDefault(); const b = $("#wgo"); b.disabled = true; $("#we").textContent = "";
-    try { const r = await api("/post", {method: "POST", body: JSON.stringify({space: $("#wsp").value, as: $("#was").value, title: $("#wt").value, text: $("#wx").value, media})});
+    try { const r = await api("/post", {method: "POST", body: JSON.stringify({space: $("#wsp").value, as: $("#was").value, title: $("#wt").value, text: $("#wx").value, media,
+        song: $("#wsg").hidden || !$("#wsn").value.trim() ? null : {name: $("#wsn").value, url: $("#wsu").value.trim()}})});
       toast("Posted."); location.hash = "#/p/" + r.id; }
     catch (err) { $("#we").textContent = err.message; b.disabled = false; } };
 }
-function pgMe() {
+function pgMe(q = new URLSearchParams()) {
   if (!S.me) return pgSignin(new URLSearchParams());
-  const u = S.me.user;
-  app.innerHTML = `<div class="panel" style="max-width:640px;margin:0 auto"><div class="row">${av(u.name, u.avatar)}<div><b style="font-size:18px">${esc(u.name)}</b><div class="sub">Signed in with Discord${S.me.staff ? " · Staff" : ""}</div></div></div>
+  const u = S.me.user, tabs = `<div class="tabs me-tabs" style="max-width:640px;margin:0 auto 14px"><a class="tab${q.get("tab") === "members" ? "" : " on"}" href="#/me">You</a><a class="tab${q.get("tab") === "members" ? " on" : ""}" href="#/me?tab=members">Members</a></div>`;
+  if (q.get("tab") === "members") return pgMembers(tabs);
+  app.innerHTML = tabs + `<div class="panel" style="max-width:640px;margin:0 auto"><div class="row">${av(u.name, u.avatar)}<div><b style="font-size:18px">${esc(u.name)}</b><div class="sub">Signed in with Discord${S.me.staff ? " · Staff" : ""}</div></div></div>
     <h2 class="h" style="margin-top:22px">Your artists</h2>
     ${S.me.artists.length ? `<div class="alist">${S.me.artists.map(s => { const a = artist(s) || {name: s}; return `<a href="#/a/${esc(s)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || "")}</small></span></a>`; }).join("")}</div>`
       : `<p class="sub">You don't own a VIVID OC yet. Staff link OCs to their owners in the server; once one is yours, you can post as them here.</p>`}
     <h2 class="h" style="margin-top:22px">Social accounts</h2><p class="sub">Your OCs' profiles and your fan accounts live under Social.</p><a class="btn ghost sm" href="#/accounts">Manage accounts</a>
     <div class="row" style="margin-top:22px"><a class="btn" href="#/write">Write a post</a><a class="btn ghost" href="#/settings">Settings</a><button class="btn ghost" id="so" type="button">Sign out</button></div></div>`;
   $("#so").onclick = () => { localStorage.removeItem("hue-token"); S.tok = ""; S.me = null; whoBox(); location.hash = "#/"; };
+}
+async function pgMembers(tabs) {
+  app.innerHTML = tabs + `<div class="panel" style="max-width:640px;margin:0 auto"><h1 class="h">Members</h1><p class="sub">Everyone who has signed in to HUE and everyone who owns a VIVID OC, with their Discord.</p>
+    <input class="inp" id="mq" type="search" placeholder="Search names, OCs or fan accounts" aria-label="Search members" style="margin:14px 0 4px"><div id="ml"><div class="skel"></div></div></div>`;
+  let all = [];
+  try { all = (await api("/members")).members || []; } catch (err) { $("#ml").innerHTML = `<p class="err">${esc(err.message)}</p>`; return; }
+  const row = m => `<div class="mem">${av(m.name || m.user || "?", m.avatar)}<div class="mem-main">
+      <div class="mem-top"><b>${esc(m.name || m.user || "Unknown member")}</b>${m.owner ? `<span class="badge">Owner</span>` : m.staff ? `<span class="badge">Staff</span>` : ""}${m.onHue ? "" : `<span class="badge dim">Not on HUE yet</span>`}</div>
+      <div class="mem-sub"><a href="https://discord.com/users/${esc(m.id)}" target="_blank" rel="noopener">${m.user ? "@" + esc(m.user) : "Discord profile"}</a>${m.last ? ` · on HUE ${ago(m.last)}` : ""}</div>
+      ${m.ocs.length ? `<div class="mem-chips"><span>OCs</span>${m.ocs.map(o => `<a class="mchip" href="#/a/${esc(o.slug)}">${av(o.name, o.image)}${esc(o.name)}</a>`).join("")}</div>` : ""}
+      ${m.fans.length ? `<div class="mem-chips"><span>Fan accounts</span>${m.fans.map(f => `<a class="mchip" href="#/u/${encodeURIComponent(f.id)}">${av(f.name, f.avatar)}@${esc(f.handle || f.name)}</a>`).join("")}</div>` : ""}</div></div>`;
+  const draw = () => { const k = $("#mq").value.trim().toLowerCase();
+    const L = all.filter(m => !k || [m.name, m.user, ...m.ocs.map(o => o.name), ...m.fans.map(f => f.name + " " + f.handle)].join(" ").toLowerCase().includes(k));
+    $("#ml").innerHTML = L.length ? L.map(row).join("") : `<div class="empty">No one matches "${esc(k)}".</div>`; };
+  $("#mq").oninput = draw; draw();
 }
 function pgSignin(q) {
   if (q.get("token")) { S.tok = q.get("token"); localStorage.setItem("hue-token", S.tok); history.replaceState(null, "", location.pathname + "#/"); return boot(); }
@@ -788,7 +856,7 @@ function whoBox() {
 // ---------------------------------------------------------------- router
 async function route() {
   const [path, qs] = location.hash.replace(/^#/, "").split("?"), q = new URLSearchParams(qs || ""), seg = (path || "/").split("/").filter(Boolean);
-  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", social: "social", u: "social", accounts: "social", messages: "social", dm: "social", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me", settings: "me"}[seg[0] || ""] || "";
+  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", social: "social", u: "social", accounts: "social", messages: "social", dm: "social", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", members: "me", signin: "me", settings: "me"}[seg[0] || ""] || "";
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
   window.scrollTo(0, 0); app.onclick = app.onchange = app.onsubmit = null;
   if (seg.length && S.editing) { S.editing = false; S.draft = null; applyLook(); }
@@ -809,7 +877,8 @@ async function route() {
     else if (seg[0] === "u") await pgUser(decodeURIComponent(seg[1] || ""), q);
     else if (seg[0] === "accounts") await pgAccounts(q);
     else if (seg[0] === "dm") await pgChat(decodeURIComponent(seg[1] || ""));
-    else if (seg[0] === "me") pgMe();
+    else if (seg[0] === "me") pgMe(q);
+    else if (seg[0] === "members") pgMe(new URLSearchParams("tab=members"));
     else if (seg[0] === "settings") pgSettings();
     else if (seg[0] === "signin") pgSignin(q);
     else app.innerHTML = `<div class="panel empty"><b>Page not found</b><a href="#/">Back to the feed</a></div>`;
