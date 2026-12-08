@@ -80,7 +80,7 @@ function snsCard(p, plat, full) {
     <header class="sx-hd">${L(av(name, img), "sx-av")}<div class="sx-who">${L(`<b>${esc(h)}</b>`)}${songLine}</div>${syn}${rm}</header>
     ${m.length ? `<div class="ig-wrap"><div class="ig-pics" data-n="${m.length}">${m.map(u => `<img src="${esc(u)}" alt="Picture from @${esc(h)}" loading="lazy">`).join("")}</div>${m.length > 1 ? `<button type="button" class="ig-nav prev" aria-label="Previous picture" hidden>‹</button><button type="button" class="ig-nav next" aria-label="Next picture">›</button><div class="ig-dots">${m.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>` : ""}</div>` : `<div class="ig-txt">${md(text)}</div>`}
     <div class="sx-act">${like}${cm}<button type="button" class="share" aria-label="Copy link">${SI.send}</button><button type="button" class="sx-save" aria-label="Save">${SI.save}</button></div>
-    <div class="ig-likes">${nfmt(p.likes)} likes</div>
+    <div class="ig-likes">${p.likes ? `${nfmt(p.likes)} ${p.likes === 1 ? "like" : "likes"}` : "Be the first to like this"}</div>
     ${m.length && text ? `<div class="ig-cap">${L(`<b>${esc(h)}</b>`)} ${md(text)}</div>` : ""}
     ${p.comments ? `<a class="ig-more" href="#/p/${esc(p.id)}">View ${p.comments === 1 ? "1 comment" : `all ${p.comments} comments`}</a>` : ""}
     <time class="ig-t">${t}</time>`);
