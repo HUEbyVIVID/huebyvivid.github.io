@@ -32,15 +32,19 @@ function ago(ts) {
 }
 // Discord-flavoured text -> safe HTML
 function md(t) {
+  const keep = [], put = html => `\u0000${keep.push(html) - 1}\u0000`;
   let h = esc(t);
-  h = h.replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (_, a, n, id) => `<img class="emo" alt=":${n}:" src="https://cdn.discordapp.com/emojis/${id}.${a ? "gif" : "png"}?size=48">`);
+  h = h.replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (_, a, n, id) => put(`<img class="emo" alt=":${n}:" src="https://cdn.discordapp.com/emojis/${id}.${a ? "gif" : "png"}?size=48">`));
+  h = h.replace(/&lt;#(\d+)&gt;/g, () => put(`<span class="ment">#channel</span>`)).replace(/&lt;@&amp;?!?(\d+)&gt;/g, () => put(`<span class="ment">@member</span>`));
+  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,!?)])/g, u => put(`<a href="${u}" target="_blank" rel="noopener">${u}</a>`));
+  h = h.replace(/`([^`\n]+)`/g, (_, c) => put(`<code>${c}</code>`));
   h = h.replace(/\|\|([\s\S]+?)\|\|/g, '<button class="spoil" type="button" aria-label="Show hidden text">$1</button>');
   h = h.replace(/\*\*([\s\S]+?)\*\*/g, "<b>$1</b>").replace(/__([\s\S]+?)__/g, "<u>$1</u>").replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/g, "$1<i>$2</i>")
-    .replace(/(^|\W)_([^_\n]+?)_(?!\w)/g, "$1<i>$2</i>").replace(/~~([\s\S]+?)~~/g, "<s>$1</s>");
-  h = h.replace(/(https?:\/\/[^\s<]+[^\s<.,!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-  h = h.split("\n").map(l => /^#{1,3} /.test(l) ? `<b class="mdh">${l.replace(/^#{1,3} /, "")}</b>` : l).join("\n");
+    .replace(/(^|[\s(])_([^_\n]+?)_(?=[\s.,!?)]|$)/g, "$1<i>$2</i>").replace(/~~([\s\S]+?)~~/g, "<s>$1</s>");
+  h = h.split("\n").map(l => /^#{1,3} /.test(l) ? `<b class="mdh">${l.replace(/^#{1,3} /, "")}</b>` : /^-# /.test(l) ? `<small class="mds">${l.slice(3)}</small>` : l).join("\n");
   h = h.split("\n").map(l => l.startsWith("&gt; ") ? `<blockquote>${l.slice(5)}</blockquote>` : l).join("\n").replace(/<\/blockquote>\n<blockquote>/g, "<br>");
-  return h.replace(/\n/g, "<br>");
+  h = h.replace(/\n/g, "<br>").replace(/(<\/b>|<\/small>)<br>/g, "$1");
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
 }
 const ICON = {heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>', share: '<svg viewBox="0 0 24 24"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg>'};
@@ -159,7 +163,7 @@ function pgArtist(slug) {
   app.innerHTML = `<section class="ahero"><div class="ahero-in">${a.image ? `<img class="pic" src="${esc(a.image)}" alt="${esc(a.name)}">` : `<div class="pic">${esc(initials(a.name))}</div>`}
       <div style="flex:1 1 280px;min-width:0"><div class="eyebrow">${esc(a.label || "VIVID Entertainment")}${a.group ? " · " + esc(a.group) : ""}</div><h1>${esc(a.name)}</h1>
       ${a.position ? `<div style="margin-top:8px;color:#F6E3EA;font-weight:600">${esc(a.position)}</div>` : ""}
-      <div class="acts">${sp.map(s => `<a class="btn silver" href="#/s/${esc(s.id)}">${esc(spaceName(s))} community</a>`).join("")}${S.me && S.me.artists.includes(a.slug) ? `<a class="btn line" href="#/write?as=${esc(a.slug)}">Post as ${esc(a.name.split(" ")[0])}</a>` : ""}</div></div></div></section>
+      <div class="acts">${sp.map(s => `<a class="btn silver" href="#/s/${esc(s.id)}">${esc(spaceName(s))} community</a>`).join("")}${S.me && S.me.artists.includes(a.slug) ? `<a class="btn line" href="#/write?as=${esc(a.slug)}">Post as ${esc(a.name)}</a>` : ""}</div></div></div></section>
     <div class="cols"><aside class="col-l"><div class="panel"><h2 class="h">Profile</h2><dl class="facts">
       ${[["Real name", a.real_name], ["Birthday", a.birthday], ["Faceclaim", a.faceclaim], ["Position", a.position], ["Fandom", a.fandom]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       ${a.notes ? `<p class="sub" style="margin:14px 0 0;font-size:14px">${md(a.notes)}</p>` : ""}</div></aside>
