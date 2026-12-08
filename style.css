@@ -370,3 +370,8 @@ input[type=color]{width:44px;height:34px;border:0;background:none;padding:0}
 .gear{border:0;background:none;cursor:pointer}.gear.spin svg{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 [data-theme="dark"] a.btn{color:#fff}[data-theme="dark"] a.btn.silver,[data-theme="dark"] .btn.silver{color:#5A0028}[data-theme="dark"] a.btn.ghost{color:var(--ink)}[data-theme="dark"] .edbar .btn.ghost{color:#fff}
 .btn.silver{color:#5A0028}
+.inp,textarea.inp,select.inp,input.inp{background:var(--card);color:var(--ink)}
+select.inp option,select.inp optgroup{background:var(--card);color:var(--ink)}
+.inp::placeholder{color:var(--mute)}
+[data-theme="dark"]{color-scheme:dark}
+input[type=file]{color:var(--ink)}

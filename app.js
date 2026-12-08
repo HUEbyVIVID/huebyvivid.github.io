@@ -600,7 +600,8 @@ function asOptions(sel = "") {
 function pgWrite(q) {
   if (!S.me) { app.innerHTML = `<div class="panel empty" style="max-width:560px;margin:0 auto"><b>Sign in to post</b>HUE uses your Discord account.<div style="margin-top:14px"><a class="btn" href="#/signin">Sign in with Discord</a></div></div>`; return; }
   const sp = (S.D.spaces || []).filter(s => s.section === "weverse" || S.me.staff || (s.section === "live" && S.me.artists.length));
-  const label = s => ({weverse: "", live: "Live · ", release: "Release · ", notice: "Notice · "}[s.section] || "") + spaceName(s);
+  const tidy = n => n.replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^./, c => c.toUpperCase());
+  const label = s => s.section === "weverse" ? spaceName(s) : s.section === "live" ? "Live" : s.section === "notice" ? "Notices" : "Releases · " + tidy(s.name);
   app.innerHTML = `<form class="panel" id="wf" style="max-width:640px;margin:0 auto"><h1 class="h big">Write a post</h1>
     <div class="field"><label for="wsp">Where</label><select class="inp" id="wsp">${sp.map(s => `<option value="${esc(s.id)}"${s.id === q.get("space") ? " selected" : ""}>${esc(label(s))}</option>`).join("")}</select></div>
     <div class="field"><label for="was">Post as</label><select class="inp" id="was">${asOptions(q.get("as") || "").join("")}</select></div>
