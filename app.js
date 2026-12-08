@@ -914,10 +914,12 @@ async function pgChat(id) {
   const mem = (s.members || []).map(m => artist(m)).filter(Boolean);
   app.innerHTML = `<div class="col-m" style="max-width:760px"><a href="#/messages" class="sub" style="font-weight:700">‹ Messages</a><h1 class="h big" style="margin-bottom:4px">${esc(s.name)}</h1>
     ${mem.length ? `<div class="mem-chips" style="margin:0 0 12px">${mem.map(a => `<a class="mchip" href="#/a/${esc(a.slug)}">${av(a.name, a.image)}${esc(a.name)}</a>`).join("")}</div>` : ""}
-    <div class="panel chat" id="chat">${r.posts.reverse().map(p => { const a = artist(p.artist), me = p.mine; return `<div class="bub${me ? " me" : ""}">${me ? "" : av(a ? a.name : p.author, p.avatar || (a && a.image))}<div><small>${esc(a ? a.name : p.author)} · ${ago(p.ts)}</small><p>${md(p.text || "")}</p>${(p.media || []).map(u => mediaEl(u, "")).join("")}</div></div>`; }).join("") || `<p class="sub">No messages yet.</p>`}</div>
+    <div class="panel chat" id="chat">${r.posts.reverse().map(p => { const a = artist(p.artist), me = p.mine; return `<div class="bub${me ? " me" : ""}" data-id="${esc(p.id)}">${me ? "" : av(a ? a.name : p.author, p.avatar || (a && a.image))}<div><small>${esc(a ? a.name : p.author)} · ${ago(p.ts)}${me || (S.me && S.me.staff) ? ` <button type="button" class="bub-rm" data-rmm="${esc(p.id)}" aria-label="Delete this message">Delete</button>` : ""}</small><p>${md(p.text || "")}</p>${(p.media || []).map(u => mediaEl(u, "")).join("")}</div></div>`; }).join("") || `<p class="sub">No messages yet.</p>`}</div>
     ${S.me ? `<form class="panel row chat-in" id="cf"><select class="inp" id="cas" aria-label="Send as">${opts.join("")}</select><input class="inp" id="ct" placeholder="Message" maxlength="2000" aria-label="Message"><button class="btn">Send</button></form>`
       : `<p class="note"><a href="#/signin">Sign in</a> to reply.</p>`}</div>`;
   $("#chat").scrollTop = 1e9;
+  $("#chat").onclick = async e => { const b = e.target.closest("[data-rmm]"); if (!b || !confirm("Delete this message here and in Discord?")) return;
+    try { await api("/remove", {method: "POST", body: JSON.stringify({id: b.dataset.rmm})}); b.closest(".bub").remove(); toast("Message deleted."); } catch (err) { toast(err.message); } };
   $("#cf") && ($("#cf").onsubmit = async e => { e.preventDefault(); const t = $("#ct").value.trim(); if (!t) return;
     (S.lastAs ||= {})[id] = $("#cas").value;
     try { await api("/post", {method: "POST", body: JSON.stringify({space: id, as: $("#cas").value, text: t})}); pgChat(id); } catch (err) { toast(err.message); } });

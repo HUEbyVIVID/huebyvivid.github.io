@@ -649,3 +649,5 @@ body.noscroll{overflow:hidden}
 .gc-av{position:relative;background:none!important;width:40px;height:40px}.gc-av .av{position:absolute;width:28px;height:28px;border:2px solid var(--card)}.gc-av .av:first-child{left:0;top:0}.gc-av .av:nth-child(2){right:0;bottom:0}
 .chat-in{gap:8px;flex-wrap:nowrap}.chat-in select{width:auto;max-width:170px}.chat-in input{flex:1}
 .bub video,.bub img{max-width:260px;border-radius:12px;display:block;margin-top:6px}
+.bub-rm{border:0;background:none;padding:0 0 0 6px;font:inherit;font-size:11px;color:var(--mute);text-decoration:underline;cursor:pointer;opacity:0;transition:opacity .15s}
+.bub:hover .bub-rm,.bub-rm:focus-visible{opacity:1}@media (hover:none){.bub-rm{opacity:1}}
