@@ -1,6 +1,6 @@
 /* HUE by VIVID · front end */
 "use strict";
-const S = {D: null, me: null, tok: localStorage.getItem("hue-token") || "", feedTab: "artist"};
+const S = {D: null, me: null, site: null, tok: localStorage.getItem("hue-token") || "", feedTab: ""};
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const app = $("#app");
@@ -128,52 +128,217 @@ async function sideCol(el) {
 }
 
 // ---------------------------------------------------------------- pages
+// ---------------------------------------------------------------- site layout (set by staff in the editor) + personal settings
+const SECTIONS = {hero: "Featured banner", live: "Live bar", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
+const SITE_DEFAULT = {sections: ["hero", "live", "comms", "latest", "relnot", "people"].map(id => ({id, on: true, size: "m"})), titles: {},
+  bar: {on: false, text: "", link: ""}, slides: [], autoSlides: true, look: {accent: "#8A2042", radius: 20, scale: 1}};
+function siteCfg() {
+  const c = JSON.parse(JSON.stringify(SITE_DEFAULT)), s = S.site || {};
+  Object.assign(c.titles, s.titles || {}); Object.assign(c.bar, s.bar || {}); Object.assign(c.look, s.look || {});
+  if (Array.isArray(s.slides)) c.slides = s.slides; if (s.autoSlides === false) c.autoSlides = false;
+  if (Array.isArray(s.sections)) { const known = s.sections.filter(x => SECTIONS[x.id]); c.sections = [...known, ...c.sections.filter(d => !known.some(k => k.id === d.id))]; }
+  return c;
+}
+const PREF_DEFAULT = {theme: "light", accent: "", size: "m", density: "comfy", motion: "full", feedTab: "artist", fans: true};
+const prefs = () => { try { return {...PREF_DEFAULT, ...JSON.parse(localStorage.getItem("hue-prefs") || "{}")}; } catch { return {...PREF_DEFAULT}; } };
+function savePrefs(p) { try { localStorage.setItem("hue-prefs", JSON.stringify(p)); } catch {} applyLook(); }
+function shade(hex, f) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, m = v => Math.max(0, Math.min(255, Math.round(v * f)));
+  return "#" + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, "0")).join(""); }
+function applyLook() {
+  const c = siteCfg(), p = prefs(), root = document.documentElement;
+  const acc = /^#[0-9a-f]{6}$/i.test(p.accent) ? p.accent : /^#[0-9a-f]{6}$/i.test(c.look.accent) ? c.look.accent : "#8A2042";
+  root.style.setProperty("--wine", acc); root.style.setProperty("--wine-d", shade(acc, .85));
+  root.style.setProperty("--r", Math.max(4, Math.min(32, +c.look.radius || 20)) + "px");
+  const dark = p.theme === "dark" || (p.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.theme = dark ? "dark" : "light"; root.dataset.density = p.density; root.dataset.motion = p.motion;
+  root.style.setProperty("--zoom", ({s: .9, m: 1, l: 1.12, xl: 1.25}[p.size] || 1) * Math.max(.8, Math.min(1.3, +c.look.scale || 1)));
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#170A11" : acc;
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyLook);
+
+// ---------------------------------------------------------------- home (built from sections staff can move, scale, hide and rename)
+const firstLine = p => plain(p.title || (p.text || "").split("\n").find(l => plain(l)) || "");
 async function pgHome() {
-  const [n, wv, rel, live] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=6").catch(() => ({posts: []})),
+  const [n, wv, rel, live] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=8").catch(() => ({posts: []})),
     api("/feed?section=release&limit=6").catch(() => ({posts: []})), api("/live").catch(() => ({live: null}))]);
-  const top = n.posts[0], comms = (S.D.spaces || []).filter(s => s.section === "weverse"), people = [...artistsOnly(), ...staffOnly()];
-  const firstLine = p => plain(p.title || (p.text || "").split("\n").find(l => plain(l)) || "");
-  const slides = [
-    top && {eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").split("\n").map(plain).filter(Boolean).slice(top.title ? 0 : 1).join(" · ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]},
-    rel.posts[0] && {eyebrow: "New release", title: firstLine(rel.posts[0]).slice(0, 70), text: rel.posts[0].author, href: `#/p/${rel.posts[0].id}`, cta: "See the release", img: rel.posts[0].media[0]},
-    {eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server. Sign in with Discord to join in.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord"},
-  ].filter(Boolean);
-  app.innerHTML = `<section class="hero hh"><div class="hero-in">
-      <div class="hh-slides" id="hhs">${slides.map((x, i) => `<div class="hh-slide${i ? "" : " on"}" ${i ? 'aria-hidden="true"' : ""}><div class="hero-txt"><div class="eyebrow">${esc(x.eyebrow)}</div><h1>${esc(x.title)}</h1>${x.text ? `<p>${esc(x.text)}</p>` : ""}
+  S.home = {n, wv, rel, live};
+  if (S.editAfter && S.me && S.me.staff) { S.editAfter = false; S.editing = true; S.draft = siteCfg(); }
+  renderHome();
+}
+function homeSlides() {
+  const c = siteCfg(), {n, rel} = S.home, top = n.posts[0], out = [];
+  for (const x of c.slides) if (x && (x.title || x.text)) out.push({eyebrow: x.eyebrow || "", title: x.title || "", text: x.text || "", href: x.href || "#/", cta: x.cta || "Open", img: x.img || ""});
+  if (c.autoSlides) {
+    if (top) out.push({eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").split("\n").map(plain).filter(Boolean).slice(top.title ? 0 : 1).join(" · ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]});
+    if (rel.posts[0]) out.push({eyebrow: "New release", title: firstLine(rel.posts[0]).slice(0, 70), text: rel.posts[0].author, href: `#/p/${rel.posts[0].id}`, cta: "See the release", img: rel.posts[0].media[0]});
+  }
+  if (!out.length || c.autoSlides) out.push({eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server. Sign in with Discord to join in.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord"});
+  return out;
+}
+const BUILD = {
+  hero() {
+    const slides = homeSlides();
+    return `<section class="hero hh"><div class="hero-in">
+      <div class="hh-slides">${slides.map((x, i) => `<div class="hh-slide${i ? "" : " on"}" ${i ? 'aria-hidden="true"' : ""}><div class="hero-txt"><div class="eyebrow">${esc(x.eyebrow)}</div><h1>${esc(x.title)}</h1>${x.text ? `<p>${esc(x.text)}</p>` : ""}
         <div class="acts"><a class="btn silver" href="${esc(x.href)}">${esc(x.cta)}</a>${i === 0 && S.D.discord ? `<a class="btn line" href="${esc(S.D.discord)}" target="_blank" rel="noopener">Join the Discord</a>` : ""}</div></div></div>`).join("")}</div>
       <img class="hero-img" src="${esc(slides[0].img || "vivid-ent.jpg")}" alt="" id="hhi">
-      ${slides.length > 1 ? `<div class="hh-dots" role="tablist" aria-label="Featured">${slides.map((x, i) => `<button type="button" role="tab" aria-label="${esc(x.eyebrow)}" aria-selected="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</div></section>
-    ${live.live ? `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(live.live.artist) || {}).name || live.live.author)} is live</b><span>${esc(plain(live.live.text).slice(0, 80))}</span><em>Join</em></a>` : ""}
-    <section class="hsec"><div class="hsec-h"><h2 class="h">Communities</h2><a href="#/artists">See all</a></div>
+      ${slides.length > 1 ? `<div class="hh-dots" role="tablist" aria-label="Featured">${slides.map((x, i) => `<button type="button" role="tab" aria-label="${esc(x.eyebrow || x.title)}" aria-selected="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</div></section>`;
+  },
+  live() { const L = S.home.live.live; if (!L) return S.editing ? `<div class="panel empty">The live bar shows here while someone is live.</div>` : "";
+    return `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(L.artist) || {}).name || L.author)} is live</b><span>${esc(plain(L.text).slice(0, 80))}</span><em>Join</em></a>`; },
+  comms(t) { const comms = (S.D.spaces || []).filter(s => s.section === "weverse");
+    return `<div class="hsec-h"><h2 class="h" data-title="comms">${esc(t)}</h2><a href="#/artists">See all</a></div>
       ${comms.length ? `<div class="hrow">${comms.map(s => `<a class="comm" href="#/s/${esc(s.id)}"><span class="comm-ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</span><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></a>`).join("")}</div>`
-        : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`}</section>
-    <section class="hsec"><div class="hsec-h"><h2 class="h">Latest from artists</h2><a href="#/feed">Open the feed</a></div>
-      ${wv.posts.length ? `<div class="hrow">${wv.posts.map(p => { const a = artist(p.artist) || {name: p.author}; return `<a class="mini" href="#/p/${esc(p.id)}">${p.media[0] ? `<span class="mini-ph" style="background-image:url('${esc(p.media[0])}')"></span>` : ""}<span class="mini-hd">${av(a.name, p.avatar || a.image)}<span><b>${esc(a.name)}</b><small>${ago(p.ts)}</small></span></span><span class="mini-tx">${esc(firstLine({text: (p.text || "").replace(/^\*[\d.]+\*\n/, "")}).slice(0, 140))}</span><span class="mini-ft">♡ ${p.likes} · ${p.comments} comments</span></a>`; }).join("")}</div>`
-        : `<div class="panel empty"><b>Nothing yet</b>Artist posts from the Weverse threads show up here.</div>`}</section>
-    <div class="hgrid"><section class="hsec"><div class="hsec-h"><h2 class="h">Releases</h2><a href="#/releases">All releases</a></div>
-        <div class="panel"><div class="upc">${rel.posts.length ? rel.posts.slice(0, 5).map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 60) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Teasers, debuts and comebacks appear here.</span>`}</div></div></section>
-      <section class="hsec"><div class="hsec-h"><h2 class="h">Notices</h2><a href="#/notices">All notices</a></div>
-        <div class="panel"><div class="upc">${n.posts.length ? n.posts.map(p => `<a href="#/p/${esc(p.id)}"><i class="ntc"></i><span><b>${esc(firstLine(p).slice(0, 60) || "Notice")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing from the label yet.</span>`}</div></div></section></div>
-    ${people.length ? `<section class="hsec"><div class="hsec-h"><h2 class="h">At VIVID</h2><a href="#/artists">Everyone</a></div><div class="hrow ppl">${people.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name)}</span></a>`).join("")}</div></section>` : ""}`;
+        : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`}`; },
+  latest(t) { const ps = S.home.wv.posts;
+    return `<div class="hsec-h"><h2 class="h" data-title="latest">${esc(t)}</h2><a href="#/feed">Open the feed</a></div>
+      ${ps.length ? `<div class="hrow">${ps.map(p => { const a = artist(p.artist) || {name: p.author}; return `<a class="mini" href="#/p/${esc(p.id)}">${p.media[0] ? `<span class="mini-ph" style="background-image:url('${esc(p.media[0])}')"></span>` : ""}<span class="mini-hd">${av(a.name, p.avatar || a.image)}<span><b>${esc(a.name)}</b><small>${ago(p.ts)}</small></span></span><span class="mini-tx">${esc(firstLine({text: (p.text || "").replace(/^\*[\d.]+\*\n/, "")}).slice(0, 140))}</span><span class="mini-ft">♡ ${p.likes} · ${p.comments} comments</span></a>`; }).join("")}</div>`
+        : `<div class="panel empty"><b>Nothing yet</b>Artist posts from the Weverse threads show up here.</div>`}`; },
+  relnot(t) { const {rel, n} = S.home, tt = (t || "").split("|");
+    return `<div class="hgrid"><div><div class="hsec-h"><h2 class="h">${esc(tt[0] || "Releases")}</h2><a href="#/releases">All releases</a></div>
+        <div class="panel"><div class="upc">${rel.posts.length ? rel.posts.slice(0, 5).map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 60) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Teasers, debuts and comebacks appear here.</span>`}</div></div></div>
+      <div><div class="hsec-h"><h2 class="h">${esc(tt[1] || "Notices")}</h2><a href="#/notices">All notices</a></div>
+        <div class="panel"><div class="upc">${n.posts.length ? n.posts.map(p => `<a href="#/p/${esc(p.id)}"><i class="ntc"></i><span><b>${esc(firstLine(p).slice(0, 60) || "Notice")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing from the label yet.</span>`}</div></div></div></div>`; },
+  people(t) { const people = [...artistsOnly(), ...staffOnly()]; if (!people.length) return "";
+    return `<div class="hsec-h"><h2 class="h" data-title="people">${esc(t)}</h2><a href="#/artists">Everyone</a></div><div class="hrow ppl">${people.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name)}</span></a>`).join("")}</div>`; },
+};
+const TITLES = {comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
+function renderHome() {
+  const c = S.editing ? S.draft : siteCfg(), staff = S.me && S.me.staff;
+  const bar = c.bar.on && c.bar.text ? `<a class="annbar" ${c.bar.link ? `href="${esc(c.bar.link)}"` : ""}>${esc(c.bar.text)}</a>` : "";
+  app.innerHTML = (S.editing ? editorBar() : "") + bar + c.sections.filter(x => x.on || S.editing).map((x, i) => {
+    const inner = BUILD[x.id](c.titles[x.id] || TITLES[x.id] || "");
+    if (!inner && !S.editing) return "";
+    const tools = S.editing ? `<div class="ed-tools" role="toolbar" aria-label="${esc(SECTIONS[x.id])}"><span class="ed-grip" title="Drag to move" aria-hidden="true">⠿</span><b>${esc(SECTIONS[x.id])}</b>
+      <button type="button" data-ed="up" data-i="${i}" aria-label="Move up"${i ? "" : " disabled"}>↑</button><button type="button" data-ed="down" data-i="${i}" aria-label="Move down"${i < c.sections.length - 1 ? "" : " disabled"}>↓</button>
+      <span class="ed-seg" role="group" aria-label="Size">${["s", "m", "l"].map(z => `<button type="button" data-ed="size" data-z="${z}" data-i="${i}" aria-pressed="${x.size === z}">${z.toUpperCase()}</button>`).join("")}</span>
+      ${TITLES[x.id] ? `<button type="button" data-ed="rename" data-i="${i}">Rename</button>` : ""}<button type="button" data-ed="toggle" data-i="${i}">${x.on ? "Hide" : "Show"}</button></div>` : "";
+    return `<section class="hsec sz-${x.size}${x.on ? "" : " ed-off"}${S.editing ? " ed" : ""}" data-sec="${x.id}" ${S.editing ? `draggable="true" data-i="${i}"` : ""}>${tools}${inner}</section>`;
+  }).join("") + (staff && !S.editing ? `<button class="ed-fab" type="button" id="edgo">Edit the site</button>` : "");
+  // featured banner
   const sl = $$(".hh-slide"), dots = $$(".hh-dots button");
   let cur = 0;
-  const show = i => { cur = i; sl.forEach((x, k) => { x.classList.toggle("on", k === i); x.setAttribute("aria-hidden", k !== i); }); dots.forEach((d, k) => d.setAttribute("aria-selected", k === i)); $("#hhi").src = slides[i].img || "vivid-ent.jpg"; };
-  dots.forEach(d => d.onclick = () => { show(+d.dataset.i); clearInterval(pgHome.t); });
-  clearInterval(pgHome.t);
-  if (sl.length > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) pgHome.t = setInterval(() => { if (!document.contains(sl[0])) return clearInterval(pgHome.t); show((cur + 1) % sl.length); }, 7000);
+  const show = i => { cur = i; sl.forEach((x, k) => { x.classList.toggle("on", k === i); x.setAttribute("aria-hidden", k !== i); }); dots.forEach((d, k) => d.setAttribute("aria-selected", k === i));
+    const im = $("#hhi"), sd = homeSlides()[i]; if (im && sd) im.src = sd.img || "vivid-ent.jpg"; };
+  dots.forEach(d => d.onclick = () => { show(+d.dataset.i); clearInterval(renderHome.t); });
+  clearInterval(renderHome.t);
+  if (sl.length > 1 && !S.editing && prefs().motion !== "reduce" && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    renderHome.t = setInterval(() => { if (!document.contains(sl[0])) return clearInterval(renderHome.t); show((cur + 1) % sl.length); }, 7000);
+  $("#edgo") && ($("#edgo").onclick = () => { S.editing = true; S.draft = siteCfg(); renderHome(); });
+  if (S.editing) bindEditor();
+}
+
+// ---------------------------------------------------------------- the staff editor
+function editorBar() {
+  return `<div class="edbar" role="region" aria-label="Site editor"><div><b>Editing the site</b><span>Drag sections or use the arrows, pick a size, hide or rename. Everyone sees it after you save.</span></div>
+    <div class="row"><button class="btn ghost sm" type="button" id="edset">Banner, slides and colours</button><button class="btn ghost sm" type="button" id="edreset">Reset to default</button>
+    <button class="btn ghost sm" type="button" id="edx">Discard</button><button class="btn sm" type="button" id="edsave">Save for everyone</button></div></div>`;
+}
+function bindEditor() {
+  const d = S.draft, re = () => renderHome();
+  app.onclick = e => {
+    const b = e.target.closest("[data-ed]"); if (!b) return;
+    const i = +b.dataset.i, L = d.sections;
+    if (b.dataset.ed === "up" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+    if (b.dataset.ed === "down" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+    if (b.dataset.ed === "size") L[i].size = b.dataset.z;
+    if (b.dataset.ed === "toggle") L[i].on = !L[i].on;
+    if (b.dataset.ed === "rename") { const id = L[i].id, cur = d.titles[id] || TITLES[id];
+      const v = prompt(id === "relnot" ? "Titles for both halves, separated by |" : "Section title", cur); if (v !== null) d.titles[id] = v.trim().slice(0, 60) || TITLES[id]; }
+    re();
+  };
+  // drag to reorder
+  let from = null;
+  $$("[data-sec][draggable]").forEach(el => {
+    el.ondragstart = e => { from = +el.dataset.i; el.classList.add("ed-drag"); e.dataTransfer.effectAllowed = "move"; };
+    el.ondragend = () => el.classList.remove("ed-drag");
+    el.ondragover = e => { e.preventDefault(); el.classList.add("ed-over"); };
+    el.ondragleave = () => el.classList.remove("ed-over");
+    el.ondrop = e => { e.preventDefault(); const to = +el.dataset.i; if (from === null || from === to) return re(); const [m] = d.sections.splice(from, 1); d.sections.splice(to, 0, m); from = null; re(); };
+  });
+  $("#edx").onclick = () => { S.editing = false; S.draft = null; applyLook(); re(); };
+  $("#edreset").onclick = () => { if (confirm("Put the home page back to the original layout? Nothing is saved until you press Save.")) { S.draft = JSON.parse(JSON.stringify(SITE_DEFAULT)); re(); } };
+  $("#edsave").onclick = async e => { e.target.disabled = true;
+    try { await api("/site", {method: "POST", body: JSON.stringify({site: S.draft})}); S.site = S.draft; S.editing = false; S.draft = null; applyLook(); toast("Saved. Everyone sees the new layout now."); re(); }
+    catch (err) { toast(err.message); e.target.disabled = false; } };
+  $("#edset").onclick = siteDrawer;
+}
+function siteDrawer() {
+  const d = S.draft;
+  const slideRow = (x, i) => `<fieldset class="slide-ed" data-s="${i}"><legend>Slide ${i + 1}</legend>
+    <div class="g2"><label>Small line<input class="inp" data-k="eyebrow" value="${esc(x.eyebrow || "")}" maxlength="80"></label><label>Button text<input class="inp" data-k="cta" value="${esc(x.cta || "")}" maxlength="40"></label></div>
+    <label>Headline<input class="inp" data-k="title" value="${esc(x.title || "")}" maxlength="90"></label>
+    <label>Text<textarea class="inp" data-k="text" maxlength="240" style="min-height:70px">${esc(x.text || "")}</textarea></label>
+    <div class="g2"><label>Button link<input class="inp" data-k="href" value="${esc(x.href || "")}" placeholder="#/feed or https://…"></label><label>Picture link<input class="inp" data-k="img" value="${esc(x.img || "")}" placeholder="https://…"></label></div>
+    <button type="button" class="lnk" data-rm="${i}">Remove this slide</button></fieldset>`;
+  const el = document.createElement("div");
+  el.className = "drawer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Banner, slides and colours");
+  el.innerHTML = `<div class="drawer-in"><div class="row" style="justify-content:space-between"><h2 class="h">Banner, slides and colours</h2><button type="button" class="btn ghost sm" id="dx">Done</button></div>
+    <h3 class="dh">Announcement bar</h3><p class="note">A strip at the very top of the home page.</p>
+    <label class="chk"><input type="checkbox" id="b_on"${d.bar.on ? " checked" : ""}> Show the bar</label>
+    <label>Text<input class="inp" id="b_t" value="${esc(d.bar.text)}" maxlength="140" placeholder="Wysteria's debut teaser drops Friday"></label>
+    <label>Link (optional)<input class="inp" id="b_l" value="${esc(d.bar.link)}" placeholder="#/releases or https://…"></label>
+    <h3 class="dh">Featured banner</h3>
+    <label class="chk"><input type="checkbox" id="s_auto"${d.autoSlides ? " checked" : ""}> Also show the latest notice and release automatically</label>
+    <div id="slides">${d.slides.map(slideRow).join("")}</div>
+    <button type="button" class="btn ghost sm" id="s_add"${d.slides.length >= 6 ? " disabled" : ""}>Add a slide</button>
+    <h3 class="dh">Look</h3>
+    <label>Main colour<span class="row">${["#8A2042", "#7A0035", "#D4416E", "#5B0679", "#4E1F8A", "#24101A"].map(c => `<button type="button" class="swatch${d.look.accent.toLowerCase() === c.toLowerCase() ? " on" : ""}" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join("")}<input type="color" id="l_c" value="${esc(d.look.accent)}" aria-label="Any colour"></span></label>
+    <label>Corner roundness <output id="l_ro">${d.look.radius}px</output><input type="range" id="l_r" min="4" max="32" step="2" value="${d.look.radius}"></label>
+    <label>Overall size <output id="l_so">${Math.round(d.look.scale * 100)}%</output><input type="range" id="l_s" min="0.85" max="1.2" step="0.05" value="${d.look.scale}"></label>
+    <p class="note">Changes show on the page behind this panel. Nothing is public until you press "Save for everyone".</p></div>`;
+  document.body.appendChild(el);
+  const preview = () => { const keep = S.site; S.site = d; applyLook(); S.site = keep; renderHome(); document.body.appendChild(el); };
+  const readSlides = () => { d.slides = $$(".slide-ed", el).map(f => Object.fromEntries($$("[data-k]", f).map(i => [i.dataset.k, i.value.trim()]))); };
+  el.oninput = e => {
+    if (e.target.closest(".slide-ed")) readSlides();
+    d.bar.on = $("#b_on", el).checked; d.bar.text = $("#b_t", el).value; d.bar.link = $("#b_l", el).value; d.autoSlides = $("#s_auto", el).checked;
+    if (e.target.id === "l_c") { d.look.accent = e.target.value; $$(".swatch", el).forEach(s => s.classList.remove("on")); }
+    if (e.target.id === "l_r") { d.look.radius = +e.target.value; $("#l_ro", el).textContent = d.look.radius + "px"; }
+    if (e.target.id === "l_s") { d.look.scale = +e.target.value; $("#l_so", el).textContent = Math.round(d.look.scale * 100) + "%"; }
+    clearTimeout(siteDrawer.t); siteDrawer.t = setTimeout(preview, 250);
+  };
+  el.onclick = e => {
+    if (e.target === el || e.target.id === "dx") { el.remove(); renderHome(); return; }
+    const sw = e.target.closest(".swatch"); if (sw) { d.look.accent = sw.dataset.c; $$(".swatch", el).forEach(s => s.classList.toggle("on", s === sw)); $("#l_c", el).value = sw.dataset.c; preview(); }
+    if (e.target.id === "s_add") { readSlides(); d.slides.push({eyebrow: "", title: "", text: "", cta: "Open", href: "#/feed", img: ""}); $("#slides", el).innerHTML = d.slides.map(slideRow).join(""); e.target.disabled = d.slides.length >= 6; }
+    const rm = e.target.closest("[data-rm]"); if (rm) { readSlides(); d.slides.splice(+rm.dataset.rm, 1); $("#slides", el).innerHTML = d.slides.map(slideRow).join(""); preview(); }
+  };
+  el.addEventListener("keydown", e => { if (e.key === "Escape") { el.remove(); renderHome(); } });
+  $("#dx", el).focus();
+}
+
+// ---------------------------------------------------------------- personal settings
+function pgSettings() {
+  const p = prefs(), opt = (k, v, label) => `<label class="opt"><input type="radio" name="${k}" value="${v}"${p[k] === v ? " checked" : ""}><span>${label}</span></label>`;
+  app.innerHTML = `<form class="panel settings" id="sf" style="max-width:680px;margin:0 auto" onsubmit="return false"><h1 class="h big">Settings</h1><p class="sub" style="margin:4px 0 0">Saved on this device.</p>
+    <h2 class="dh">Appearance</h2>
+    <fieldset><legend>Theme</legend><div class="opts">${opt("theme", "light", "Light")}${opt("theme", "dark", "Dark")}${opt("theme", "auto", "Match my device")}</div></fieldset>
+    <fieldset><legend>Colour</legend><div class="row">${[["", "Site colour (default)"], ["#D4416E", "Rose"], ["#5B0679", "Purple"], ["#4E1F8A", "Indigo"], ["#7A0035", "Deep wine"]].map(([c, n]) => `<label class="opt sw-opt"><input type="radio" name="accent" value="${c}"${p.accent === c ? " checked" : ""}><span><i style="background:${c || "#8A2042"}"></i>${n}</span></label>`).join("")}</div></fieldset>
+    <fieldset><legend>Text size</legend><div class="opts">${opt("size", "s", "Small")}${opt("size", "m", "Normal")}${opt("size", "l", "Large")}${opt("size", "xl", "Extra large")}</div></fieldset>
+    <fieldset><legend>Spacing</legend><div class="opts">${opt("density", "comfy", "Comfortable")}${opt("density", "compact", "Compact")}</div></fieldset>
+    <fieldset><legend>Motion</legend><div class="opts">${opt("motion", "full", "Animations on")}${opt("motion", "reduce", "Keep things still")}</div></fieldset>
+    <h2 class="dh">Feed</h2>
+    <fieldset><legend>Open the feed on</legend><div class="opts">${opt("feedTab", "artist", "Artists")}${opt("feedTab", "fan", "Fans")}${opt("feedTab", "media", "Media")}${opt("feedTab", "notice", "Notices")}</div></fieldset>
+    <label class="chk"><input type="checkbox" name="fans"${p.fans ? " checked" : ""}> Show the Fans tab</label>
+    <div class="row" style="margin-top:22px;justify-content:space-between"><button type="button" class="btn ghost" id="sreset">Back to defaults</button>${S.me ? `<a class="btn ghost" href="#/me">Your profile</a>` : `<a class="btn" href="#/signin">Sign in with Discord</a>`}</div>
+    ${S.me && S.me.staff ? `<div class="staffbox"><b>Staff</b><p>Change the home page for everyone: move, resize, hide or rename sections, add an announcement bar and banner slides, and set the site's colours.</p><a class="btn" href="#/" id="edlink">Edit the site</a></div>` : ""}</form>`;
+  $("#sf").onchange = () => { const f = new FormData($("#sf")), n = prefs(); for (const k of ["theme", "accent", "size", "density", "motion", "feedTab"]) n[k] = f.get(k) ?? n[k]; n.fans = !!f.get("fans"); savePrefs(n); S.feedTab = n.feedTab; toast("Saved."); };
+  $("#sreset").onclick = () => { savePrefs({...PREF_DEFAULT}); pgSettings(); toast("Back to defaults."); };
+  $("#edlink") && ($("#edlink").onclick = () => { S.editAfter = true; });
 }
 async function pgFeed() {
   app.innerHTML = `<h1 class="sr">Feed</h1>
     <div class="cols"><aside class="col-l">${artistsCol()}</aside>
       <section class="col-m">${stories()}
         <a class="panel compose" href="#/write">${S.me ? av(S.me.user.name, S.me.user.avatar) : av("You", "")}<span class="fake">Post to an artist's community, or post as your OC</span></a>
-        <div class="tabs" role="tablist"><button class="tab" data-t="artist" role="tab">Artists</button><button class="tab" data-t="fan" role="tab">Fans</button><button class="tab" data-t="media" role="tab">Media</button><button class="tab" data-t="notice" role="tab">Notices</button></div>
+        <div class="tabs" role="tablist"><button class="tab" data-t="artist" role="tab">Artists</button>${prefs().fans ? `<button class="tab" data-t="fan" role="tab">Fans</button>` : ""}<button class="tab" data-t="media" role="tab">Media</button><button class="tab" data-t="notice" role="tab">Notices</button></div>
         <div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></section>
       <aside class="col-r" id="side"></aside></div>`;
   const go = t => { S.feedTab = t; $$(".tab").forEach(b => { b.classList.toggle("on", b.dataset.t === t); b.setAttribute("aria-selected", b.dataset.t === t); });
     const q = t === "notice" ? {section: "notice"} : t === "media" ? {section: "release"} : {section: "weverse", kind: t};
     feedInto($("#feed"), q, t === "fan" ? "<b>No fan posts yet</b>Be the first to write to an artist." : "<b>Nothing here yet</b>Posts from the VIVID Discord will show up here."); };
-  $$(".tab").forEach(b => b.onclick = () => go(b.dataset.t)); go(S.feedTab);
+  $$(".tab").forEach(b => b.onclick = () => go(b.dataset.t)); const ft = S.feedTab || prefs().feedTab; go(ft === "fan" && !prefs().fans ? "artist" : ft);
   sideCol($("#side"));
 }
 function pgArtists() {
@@ -279,7 +444,7 @@ function pgMe() {
     <h2 class="h" style="margin-top:22px">Your artists</h2>
     ${S.me.artists.length ? `<div class="alist">${S.me.artists.map(s => { const a = artist(s) || {name: s}; return `<a href="#/a/${esc(s)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || "")}</small></span></a>`; }).join("")}</div>`
       : `<p class="sub">You don't own a VIVID OC yet. Staff link OCs to their owners in the server; once one is yours, you can post as them here.</p>`}
-    <div class="row" style="margin-top:22px"><a class="btn" href="#/write">Write a post</a><button class="btn ghost" id="so" type="button">Sign out</button></div></div>`;
+    <div class="row" style="margin-top:22px"><a class="btn" href="#/write">Write a post</a><a class="btn ghost" href="#/settings">Settings</a><button class="btn ghost" id="so" type="button">Sign out</button></div></div>`;
   $("#so").onclick = () => { localStorage.removeItem("hue-token"); S.tok = ""; S.me = null; whoBox(); location.hash = "#/"; };
 }
 function pgSignin(q) {
@@ -292,14 +457,17 @@ function pgSignin(q) {
     <p class="note" style="margin-top:14px">HUE only sees your Discord name and picture.</p></div>`;
 }
 function whoBox() {
-  $("#who").innerHTML = S.me ? `<a class="btn sm" href="#/write">Post</a><a href="#/me" aria-label="Your profile">${av(S.me.user.name, S.me.user.avatar)}</a>` : `<a class="btn" href="#/signin">Sign in<span class="long">&nbsp;with Discord</span></a>`;
+  const gear = `<a class="gear" href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></a>`;
+  $("#who").innerHTML = S.me ? `${gear}<a class="btn sm" href="#/write">Post</a><a href="#/me" aria-label="Your profile">${av(S.me.user.name, S.me.user.avatar)}</a>` : gear + `<a class="btn" href="#/signin">Sign in<span class="long">&nbsp;with Discord</span></a>`;
 }
 // ---------------------------------------------------------------- router
 async function route() {
   const [path, qs] = location.hash.replace(/^#/, "").split("?"), q = new URLSearchParams(qs || ""), seg = (path || "/").split("/").filter(Boolean);
-  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me"}[seg[0] || ""] || "";
+  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me", settings: "me"}[seg[0] || ""] || "";
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
   window.scrollTo(0, 0);
+  if (seg.length && S.editing) { S.editing = false; S.draft = null; applyLook(); }
+  $(".drawer")?.remove();
   try {
     if (!seg.length) await pgHome();
     else if (seg[0] === "feed") await pgFeed();
@@ -312,6 +480,7 @@ async function route() {
     else if (seg[0] === "live") pgSection("live", "Live", "<b>No lives yet</b>Text lives from the Discord appear here.");
     else if (seg[0] === "write") pgWrite(q);
     else if (seg[0] === "me") pgMe();
+    else if (seg[0] === "settings") pgSettings();
     else if (seg[0] === "signin") pgSignin(q);
     else app.innerHTML = `<div class="panel empty"><b>Page not found</b><a href="#/">Back to the feed</a></div>`;
   } catch (e) { app.innerHTML = `<div class="panel empty"><b>Something went wrong</b>${esc(e.message)}</div>`; }
@@ -319,6 +488,8 @@ async function route() {
 }
 async function boot() {
   if (!S.D) S.D = await fetch("data.json?" + Date.now()).then(r => r.json()).catch(() => ({api: "", artists: [], spaces: []}));
+  applyLook();
+  if (S.D.api && !S.site) { try { S.site = (await api("/site")).site; } catch {} applyLook(); }
   if (S.tok && S.D.api) { try { const m = await api("/me"); S.me = m.user ? m : null; } catch { S.me = null; } if (!S.me) { localStorage.removeItem("hue-token"); S.tok = ""; } }
   if (!S.D.api) { whoBox(); $("#who").innerHTML = ""; app.innerHTML = `<section class="hero"><div class="hero-in"><div class="hero-txt"><div class="eyebrow">VIVID Entertainment</div><h1>HUE is almost here.</h1><p>The home of VIVID's artists is being set up. Posts, lives, releases and notices from the server will appear here soon.</p></div><img class="hero-img" src="vivid-ent.jpg" alt="VIVID Entertainment"></div></section>`; return; }
   whoBox(); route();
