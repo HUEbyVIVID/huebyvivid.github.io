@@ -52,7 +52,7 @@ const ICON = {heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0
 
 function postCard(p, full = false) {
   const a = p.artist && artist(p.artist), sp = space(p.space);
-  const role = a ? (a.position || "") : p.kind === "fan" ? "Fan" : "";
+  const role = a ? (a.position || "") : ({fan: "Fan", owner: "Owner", staff: "Staff", official: "Official"}[p.kind] || "");
   const where = p.section === "weverse" && sp ? spaceName(sp) : p.section === "notice" ? "VIVID Notice" : p.section === "release" ? "Release" : p.section === "live" ? "Live" : "";
   const name = a ? a.name : p.author, img = p.avatar || (a && a.image) || "";
   const m = p.media || [];
@@ -69,7 +69,7 @@ function postCard(p, full = false) {
     <div class="post-ft"><button type="button" class="like${p.liked ? " liked" : ""}" aria-pressed="${p.liked}" aria-label="Like">${ICON.heart}<span>${p.likes || 0}</span></button>
       <a href="#/p/${esc(p.id)}" aria-label="Comments">${ICON.chat}<span>${p.comments || 0}</span></a>
       <button type="button" class="share" aria-label="Copy link">${ICON.share}</button>
-      ${full && (p.mine || (S.me && S.me.staff)) ? `<button type="button" class="rm" style="margin-left:auto">Remove</button>` : ""}</div>
+      ${(full && (p.mine || (S.me && S.me.staff))) || (S.me && S.me.staff && p.section === "notice") ? `<button type="button" class="rm" style="margin-left:auto">${p.section === "notice" ? "Delete notice" : "Remove"}</button>` : ""}</div>
   </div></article>`;
 }
 // clicks inside posts (likes, spoilers, translations, sharing)
@@ -87,8 +87,9 @@ document.addEventListener("click", async e => {
     const u = location.href.split("#")[0] + "#/p/" + id;
     try { await navigator.clipboard.writeText(u); toast("Link copied."); } catch { prompt("Copy this link:", u); }
   } else if (e.target.closest(".rm")) {
-    if (!confirm("Remove this post from HUE and Discord?")) return;
-    try { await api("/remove", {method: "POST", body: JSON.stringify({id})}); toast("Post removed."); location.hash = "#/"; } catch (err) { toast(err.message); }
+    if (!confirm("Delete this from HUE and from Discord? This can't be undone.")) return;
+    try { await api("/remove", {method: "POST", body: JSON.stringify({id})}); toast("Deleted from HUE and Discord.");
+      if (location.hash.startsWith("#/p/")) location.hash = "#/"; else post.remove(); } catch (err) { toast(err.message); }
   }
 });
 
@@ -128,126 +129,216 @@ async function sideCol(el) {
 }
 
 // ---------------------------------------------------------------- pages
-// ---------------------------------------------------------------- site layout (set by staff in the editor) + personal settings
-const SECTIONS = {hero: "Featured banner", live: "Live bar", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
-const SITE_DEFAULT = {sections: ["hero", "live", "comms", "latest", "relnot", "people"].map(id => ({id, on: true, size: "m"})), titles: {},
-  bar: {on: false, text: "", link: ""}, slides: [], autoSlides: true, look: {accent: "#8A2042", radius: 20, scale: 1}};
-function siteCfg() {
-  const c = JSON.parse(JSON.stringify(SITE_DEFAULT)), s = S.site || {};
-  Object.assign(c.titles, s.titles || {}); Object.assign(c.bar, s.bar || {}); Object.assign(c.look, s.look || {});
-  if (Array.isArray(s.slides)) c.slides = s.slides; if (s.autoSlides === false) c.autoSlides = false;
-  if (Array.isArray(s.sections)) { const known = s.sections.filter(x => SECTIONS[x.id]); c.sections = [...known, ...c.sections.filter(d => !known.some(k => k.id === d.id))]; }
+// ---------------------------------------------------------------- site config (staff edit it in the site editor; everyone loads it from the Worker)
+const SECTIONS = {hero: "Banners", live: "Live bar", featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
+const CUSTOM_TYPES = {text: "Text block", image: "Picture banner", links: "Buttons and links", picks: "Picked items"};
+const TITLES = {featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
+const NAV = [["home", "Home", "#/"], ["feed", "Feed", "#/feed"], ["artists", "Artists", "#/artists"], ["releases", "Releases", "#/releases"], ["notices", "Notices", "#/notices"], ["live", "Live", "#/live"]];
+const FONTS = {serif: ["Libre Caslon Text", "Playfair Display", "DM Serif Display", "Fraunces", "Bodoni Moda", "Cormorant Garamond", "Noto Serif KR"],
+  sans: ["Manrope", "Inter", "Outfit", "Sora", "Space Grotesk", "Plus Jakarta Sans", "Noto Sans KR"]};
+const THEMES = {wine: "VIVID wine", purple: "Purple night", rose: "Rose", dark: "Black", light: "Light"};
+const SITE_DEFAULT = {v: 2,
+  brand: {name: "hue", by: "by VIVID", mark: "swatches", footer: "HUE by VIVID · the home of VIVID Entertainment's artists"},
+  look: {accent: "#8A2042", accent2: "#D4416E", accent3: "#4E1F8A", radius: 20, scale: 1, headFont: "Libre Caslon Text", bodyFont: "Manrope",
+    light: {bg: "#F7F1F4", card: "#FFFFFF", ink: "#24101A"}, dark: {bg: "#170A11", card: "#22121B", ink: "#F4EAF0"}},
+  nav: NAV.map(([id, label]) => ({id, label, on: true})),
+  bar: {on: false, text: "", link: ""},
+  banner: {interval: 6, height: "m", slides: [{id: "s1", kind: "notice", on: true}, {id: "s2", kind: "release", on: true}, {id: "s3", kind: "welcome", on: true}]},
+  sections: ["hero", "live", "featured", "comms", "latest", "relnot", "people"].map(id => ({id, on: true, size: "m"})),
+  featured: []};
+const clone = o => JSON.parse(JSON.stringify(o));
+const uid = () => Math.random().toString(36).slice(2, 9);
+function siteCfg(src) {
+  const s = src || S.site || {}, c = clone(SITE_DEFAULT);
+  if (s.v !== 2) {                       // the first editor's saves: keep what was set there
+    if (s.look && s.look.accent) c.look.accent = s.look.accent;
+    if (s.look) { c.look.radius = s.look.radius ?? c.look.radius; c.look.scale = s.look.scale ?? c.look.scale; }
+    if (s.bar) Object.assign(c.bar, s.bar);
+    if (Array.isArray(s.slides)) c.banner.slides = [...s.slides.filter(x => x && (x.title || x.text)).map(x => ({...x, id: uid(), kind: "custom", on: true})), ...(s.autoSlides === false ? [{id: "s3", kind: "welcome", on: true}] : c.banner.slides)];
+    if (Array.isArray(s.sections)) { const k = s.sections.filter(x => SECTIONS[x.id]).map(x => ({...x, title: (s.titles || {})[x.id]})); c.sections = [...k, ...c.sections.filter(d => !k.some(x => x.id === d.id))]; }
+    return c;
+  }
+  for (const k of ["brand", "bar", "banner"]) Object.assign(c[k], s[k] || {});
+  Object.assign(c.look, s.look || {}); c.look.light = {...SITE_DEFAULT.look.light, ...((s.look || {}).light || {})}; c.look.dark = {...SITE_DEFAULT.look.dark, ...((s.look || {}).dark || {})};
+  if (Array.isArray(s.nav)) c.nav = [...s.nav.filter(n => NAV.some(x => x[0] === n.id)), ...c.nav.filter(d => !s.nav.some(n => n.id === d.id))];
+  if (Array.isArray(s.sections)) c.sections = [...s.sections.filter(x => SECTIONS[x.id] || CUSTOM_TYPES[x.type]), ...c.sections.filter(d => !s.sections.some(x => x.id === d.id))];
+  if (Array.isArray(s.featured)) c.featured = s.featured;
   return c;
 }
-const PREF_DEFAULT = {theme: "light", accent: "", size: "m", density: "comfy", motion: "full", feedTab: "artist", fans: true};
+const PREF_DEFAULT = {theme: "light", accent: "", corners: "", size: "m", density: "comfy", motion: "full", feedTab: "artist", fans: true};
 const prefs = () => { try { return {...PREF_DEFAULT, ...JSON.parse(localStorage.getItem("hue-prefs") || "{}")}; } catch { return {...PREF_DEFAULT}; } };
 function savePrefs(p) { try { localStorage.setItem("hue-prefs", JSON.stringify(p)); } catch {} applyLook(); }
-function shade(hex, f) { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, m = v => Math.max(0, Math.min(255, Math.round(v * f)));
-  return "#" + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, "0")).join(""); }
-function applyLook() {
-  const c = siteCfg(), p = prefs(), root = document.documentElement;
-  const acc = /^#[0-9a-f]{6}$/i.test(p.accent) ? p.accent : /^#[0-9a-f]{6}$/i.test(c.look.accent) ? c.look.accent : "#8A2042";
-  root.style.setProperty("--wine", acc); root.style.setProperty("--wine-d", shade(acc, .85));
-  root.style.setProperty("--r", Math.max(4, Math.min(32, +c.look.radius || 20)) + "px");
-  const dark = p.theme === "dark" || (p.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-  root.dataset.theme = dark ? "dark" : "light"; root.dataset.density = p.density; root.dataset.motion = p.motion;
-  root.style.setProperty("--zoom", ({s: .9, m: 1, l: 1.12, xl: 1.25}[p.size] || 1) * Math.max(.8, Math.min(1.3, +c.look.scale || 1)));
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#170A11" : acc;
+const hex = v => /^#[0-9a-f]{6}$/i.test(v || "");
+function shade(h, f) { const n = parseInt(h.slice(1), 16), m = v => Math.max(0, Math.min(255, Math.round(v * f)));
+  return "#" + [m(n >> 16), m(n >> 8 & 255), m(n & 255)].map(v => v.toString(16).padStart(2, "0")).join(""); }
+const fontsLoaded = new Set(["Libre Caslon Text", "Manrope"]);
+function loadFont(f) {
+  if (!f || fontsLoaded.has(f)) return; fontsLoaded.add(f);
+  const l = document.createElement("link"); l.rel = "stylesheet";
+  l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f).replace(/%20/g, "+")}:ital,wght@0,400;0,600;0,700;0,800;1,400&display=swap`;
+  document.head.appendChild(l);
 }
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyLook);
+function applyLook(cfg) {
+  const c = cfg || (S.editing && S.draft) || siteCfg(), p = prefs(), r = document.documentElement, L = c.look;
+  const acc = hex(p.accent) ? p.accent : hex(L.accent) ? L.accent : "#8A2042";
+  const dark = p.theme === "dark" || (p.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches), pal = dark ? L.dark : L.light;
+  const set = (k, v) => r.style.setProperty(k, v);
+  set("--wine", acc); set("--wine-d", shade(acc, .85)); set("--rose", hex(L.accent2) ? L.accent2 : "#D4416E"); set("--indigo", hex(L.accent3) ? L.accent3 : "#4E1F8A");
+  set("--grad", `linear-gradient(135deg, ${shade(acc, .88)}, var(--rose) 45%, var(--indigo) 82%)`);
+  set("--blush", hex(pal.bg) ? pal.bg : dark ? "#170A11" : "#F7F1F4"); set("--card", hex(pal.card) ? pal.card : dark ? "#22121B" : "#FFFFFF"); set("--ink", hex(pal.ink) ? pal.ink : dark ? "#F4EAF0" : "#24101A");
+  const rad = {square: 0, soft: 10, round: 20}[p.corners] ?? Math.max(0, Math.min(32, +L.radius || 0));
+  set("--r", rad + "px"); set("--r2", Math.round(rad * .7) + "px"); set("--pill", p.corners === "square" ? "0px" : p.corners === "soft" ? "10px" : rad === 0 ? "0px" : "999px");
+  loadFont(L.headFont); loadFont(L.bodyFont);
+  set("--serif", `"${L.headFont || "Libre Caslon Text"}", Georgia, serif`); set("--sans", `"${L.bodyFont || "Manrope"}", system-ui, sans-serif`);
+  r.dataset.theme = dark ? "dark" : "light"; r.dataset.density = p.density; r.dataset.motion = p.motion;
+  set("--zoom", ({s: .9, m: 1, l: 1.12, xl: 1.25}[p.size] || 1) * Math.max(.8, Math.min(1.3, +L.scale || 1)));
+  $('meta[name="theme-color"]').content = dark ? (hex(L.dark.bg) ? L.dark.bg : "#170A11") : acc;
+  renderChrome(c);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyLook());
+// header logo, menu and footer come from the config too
+function renderChrome(c) {
+  const b = c.brand, mark = b.mark === "prism" ? `<span class="pm" aria-hidden="true"><i></i><i></i><i></i></span>` : b.mark === "none" ? "" : `<span class="sw" aria-hidden="true"><i></i><i></i><i></i></span>`;
+  $(".lock").innerHTML = `${mark}<span class="lock-hue">${esc(b.name || "hue")}</span>${b.by ? `<span class="lock-by">${esc(b.by)}</span>` : ""}`;
+  $(".lock").setAttribute("aria-label", `${b.name || "hue"} ${b.by || ""}, home`);
+  const cur = $(".topnav a.on")?.dataset.nav;
+  $(".topnav").innerHTML = c.nav.filter(n => n.on).map(n => { const d = NAV.find(x => x[0] === n.id); return `<a href="${d[2]}" data-nav="${n.id}"${n.id === cur ? ' class="on"' : ""}>${esc(n.label || d[1])}</a>`; }).join("");
+  $$(".tabbar [data-nav]").forEach(a => { const n = c.nav.find(x => x.id === a.dataset.nav); if (n) { a.hidden = !n.on; a.querySelector("span").textContent = n.label; a.setAttribute("aria-label", n.label); } });
+  $("#foot").innerHTML = b.footer ? `<p>${esc(b.footer)}</p>` : "";
+}
 
-// ---------------------------------------------------------------- home (built from sections staff can move, scale, hide and rename)
+// ---------------------------------------------------------------- banners (Weverse-style carousel)
 const firstLine = p => plain(p.title || (p.text || "").split("\n").find(l => plain(l)) || "");
+const restText = p => (p.text || "").split("\n").map(plain).filter(Boolean).slice(p.title ? 0 : 1).join(" · ");
+function slideData(x) {
+  const H = S.home || {}, n = (H.n || {posts: []}).posts, rel = (H.rel || {posts: []}).posts, o = {...x};
+  const base = (() => {
+    if (x.kind === "notice" && n[0]) return {eyebrow: `From the label · ${n[0].author}`, title: firstLine(n[0]).slice(0, 80), text: restText(n[0]).slice(0, 170), href: `#/p/${n[0].id}`, cta: "Read the notice", img: n[0].media[0]};
+    if (x.kind === "release" && rel[0]) return {eyebrow: "New release", title: firstLine(rel[0]).slice(0, 80), text: rel[0].author, href: `#/p/${rel[0].id}`, cta: "See the release", img: rel[0].media[0]};
+    if (x.kind === "welcome") return {eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord", side: "vivid-ent.jpg"};
+    if (x.kind === "artist") { const a = artist(x.ref); return a && {eyebrow: a.position || "Artist", title: a.name, text: a.notes ? plain(a.notes).slice(0, 160) : "", href: `#/a/${a.slug}`, cta: `Meet ${a.name.split(" ").slice(-1)[0]}`, img: a.image}; }
+    if (x.kind === "space") { const s = space(x.ref); return s && {eyebrow: s.kind === "solo" ? "Soloist" : "Group", title: spaceName(s), text: "", href: `#/s/${s.id}`, cta: "Visit the community", img: s.image}; }
+    if (x.kind === "post") { const p = (H.pins || {})[x.ref]; return p && {eyebrow: p.author, title: firstLine(p).slice(0, 80), text: restText(p).slice(0, 170), href: `#/p/${p.id}`, cta: "Open the post", img: p.media[0]}; }
+    if (x.kind === "custom") return {};
+    return null;
+  })();
+  if (!base) return null;
+  for (const k of ["eyebrow", "title", "text", "cta", "href", "img"]) if (o[k]) base[k] = o[k];
+  if (!base.title && !base.text && !base.img) return null;
+  return {...base, theme: x.theme || "wine", align: x.align || "left"};
+}
+function bannerHtml(c, size) {
+  const slides = c.banner.slides.filter(x => x.on !== false).map(slideData).filter(Boolean);
+  if (!slides.length) return S.editing ? `<div class="panel empty">No banners turned on. Add one in the editor under Banners.</div>` : "";
+  return `<section class="bn bn-${c.banner.height || "m"}" aria-roledescription="carousel" aria-label="Featured" data-iv="${Math.max(3, Math.min(20, +c.banner.interval || 6))}">
+    <div class="bn-track">${slides.map((x, i) => `<div class="bn-slide th-${esc(x.theme)} al-${esc(x.align)}${x.img ? " has-img" : ""}" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}" ${i ? 'aria-hidden="true"' : ""}>
+      ${x.img ? `<img class="bn-bg" src="${esc(x.img)}" alt="" ${i ? 'loading="lazy"' : ""}>` : ""}<div class="bn-shade"></div>
+      <div class="bn-in"><div class="bn-txt">${x.eyebrow ? `<div class="eyebrow">${esc(x.eyebrow)}</div>` : ""}${x.title ? `<h1>${esc(x.title)}</h1>` : ""}${x.text ? `<p>${esc(x.text)}</p>` : ""}
+        ${x.cta && x.href ? `<div class="acts"><a class="btn silver" href="${esc(x.href)}"${/^https?:/.test(x.href) ? ' target="_blank" rel="noopener"' : ""}>${esc(x.cta)}</a></div>` : ""}</div>
+        ${!x.img && x.side ? `<img class="bn-side" src="${esc(x.side)}" alt="">` : ""}</div></div>`).join("")}</div>
+    ${slides.length > 1 ? `<button class="bn-arrow prev" type="button" aria-label="Previous banner">‹</button><button class="bn-arrow next" type="button" aria-label="Next banner">›</button>
+      <div class="bn-dots">${slides.map((x, i) => `<button type="button" aria-label="Banner ${i + 1}" aria-current="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</section>`;
+}
+function bindBanner() {
+  const bn = $(".bn"); if (!bn) return;
+  const track = $(".bn-track", bn), slides = $$(".bn-slide", bn), dots = $$(".bn-dots button", bn), n = slides.length;
+  let cur = 0, timer = null, paused = false;
+  const go = i => { cur = (i + n) % n; track.style.transform = `translateX(${-100 * cur}%)`;
+    slides.forEach((s, k) => s.setAttribute("aria-hidden", k !== cur)); dots.forEach((d, k) => d.setAttribute("aria-current", k === cur)); };
+  const still = prefs().motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches || S.editing;
+  const tick = () => { clearInterval(timer); if (n > 1 && !still) timer = setInterval(() => { if (!document.contains(bn)) return clearInterval(timer); if (!paused) go(cur + 1); }, +bn.dataset.iv * 1000); };
+  $(".prev", bn)?.addEventListener("click", () => { go(cur - 1); tick(); }); $(".next", bn)?.addEventListener("click", () => { go(cur + 1); tick(); });
+  dots.forEach(d => d.onclick = () => { go(+d.dataset.i); tick(); });
+  bn.onmouseenter = () => paused = true; bn.onmouseleave = () => paused = false; bn.onfocusin = () => paused = true; bn.onfocusout = () => paused = false;
+  let x0 = null;
+  bn.addEventListener("pointerdown", e => { x0 = e.clientX; }, {passive: true});
+  bn.addEventListener("pointerup", e => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 45) { go(cur + (dx < 0 ? 1 : -1)); tick(); } }, {passive: true});
+  bn.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, {passive: true});
+  bn.addEventListener("touchend", e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 45) { go(cur + (dx < 0 ? 1 : -1)); tick(); } }, {passive: true});
+  go(0); tick();
+}
+
+// ---------------------------------------------------------------- home
 async function pgHome() {
-  const [n, wv, rel, live] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=8").catch(() => ({posts: []})),
-    api("/feed?section=release&limit=6").catch(() => ({posts: []})), api("/live").catch(() => ({live: null}))]);
-  S.home = {n, wv, rel, live};
-  if (S.editAfter && S.me && S.me.staff) { S.editAfter = false; S.editing = true; S.draft = siteCfg(); }
+  const c = siteCfg(), pinIds = [...c.featured.filter(f => f.kind === "post").map(f => f.ref), ...c.banner.slides.filter(x => x.kind === "post").map(x => x.ref)];
+  const [n, wv, rel, live, ...pins] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=8").catch(() => ({posts: []})),
+    api("/feed?section=release&limit=6").catch(() => ({posts: []})), api("/live").catch(() => ({live: null})), ...[...new Set(pinIds)].map(id => api("/post?id=" + encodeURIComponent(id)).then(r => r.post).catch(() => null))]);
+  S.home = {n, wv, rel, live, pins: Object.fromEntries(pins.filter(Boolean).map(p => [p.id, p]))};
+  if (S.editAfter && S.me && S.me.staff) { S.editAfter = false; startEditing(); return; }
   renderHome();
 }
-function homeSlides() {
-  const c = siteCfg(), {n, rel} = S.home, top = n.posts[0], out = [];
-  for (const x of c.slides) if (x && (x.title || x.text)) out.push({eyebrow: x.eyebrow || "", title: x.title || "", text: x.text || "", href: x.href || "#/", cta: x.cta || "Open", img: x.img || ""});
-  if (c.autoSlides) {
-    if (top) out.push({eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").split("\n").map(plain).filter(Boolean).slice(top.title ? 0 : 1).join(" · ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]});
-    if (rel.posts[0]) out.push({eyebrow: "New release", title: firstLine(rel.posts[0]).slice(0, 70), text: rel.posts[0].author, href: `#/p/${rel.posts[0].id}`, cta: "See the release", img: rel.posts[0].media[0]});
-  }
-  if (!out.length || c.autoSlides) out.push({eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server. Sign in with Discord to join in.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord"});
-  return out;
+function featuredItem(f) {
+  if (f.kind === "post") { const p = S.home.pins[f.ref]; if (!p) return null; return {href: `#/p/${p.id}`, img: f.img || p.media[0] || p.avatar, title: f.title || firstLine(p).slice(0, 70) || "Post", sub: p.author}; }
+  if (f.kind === "artist") { const a = artist(f.ref); if (!a) return null; return {href: `#/a/${a.slug}`, img: f.img || a.image, title: f.title || a.name, sub: a.position || "Artist"}; }
+  if (f.kind === "space") { const s = space(f.ref); if (!s) return null; return {href: `#/s/${s.id}`, img: f.img || s.image, title: f.title || spaceName(s), sub: s.kind === "solo" ? "Soloist" : "Group"}; }
+  if (f.kind === "link" && (f.title || f.href)) return {href: f.href || "#/", img: f.img, title: f.title || f.href, sub: f.sub || ""};
+  return null;
 }
+const cardRow = items => `<div class="hrow">${items.map(x => `<a class="feat" href="${esc(x.href)}"${/^https?:/.test(x.href) ? ' target="_blank" rel="noopener"' : ""}><span class="feat-ph">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : esc(initials(x.title))}</span><b>${esc(x.title)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</a>`).join("")}</div>`;
+const head = (t, link, label, id) => `<div class="hsec-h"><h2 class="h">${esc(t)}</h2>${link ? `<a href="${link}">${label}</a>` : ""}</div>`;
 const BUILD = {
-  hero() {
-    const slides = homeSlides();
-    return `<section class="hero hh"><div class="hero-in">
-      <div class="hh-slides">${slides.map((x, i) => `<div class="hh-slide${i ? "" : " on"}" ${i ? 'aria-hidden="true"' : ""}><div class="hero-txt"><div class="eyebrow">${esc(x.eyebrow)}</div><h1>${esc(x.title)}</h1>${x.text ? `<p>${esc(x.text)}</p>` : ""}
-        <div class="acts"><a class="btn silver" href="${esc(x.href)}">${esc(x.cta)}</a>${i === 0 && S.D.discord ? `<a class="btn line" href="${esc(S.D.discord)}" target="_blank" rel="noopener">Join the Discord</a>` : ""}</div></div></div>`).join("")}</div>
-      <img class="hero-img" src="${esc(slides[0].img || "vivid-ent.jpg")}" alt="" id="hhi">
-      ${slides.length > 1 ? `<div class="hh-dots" role="tablist" aria-label="Featured">${slides.map((x, i) => `<button type="button" role="tab" aria-label="${esc(x.eyebrow || x.title)}" aria-selected="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</div></section>`;
-  },
+  hero: (x, c) => bannerHtml(c),
   live() { const L = S.home.live.live; if (!L) return S.editing ? `<div class="panel empty">The live bar shows here while someone is live.</div>` : "";
     return `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(L.artist) || {}).name || L.author)} is live</b><span>${esc(plain(L.text).slice(0, 80))}</span><em>Join</em></a>`; },
-  comms(t) { const comms = (S.D.spaces || []).filter(s => s.section === "weverse");
-    return `<div class="hsec-h"><h2 class="h" data-title="comms">${esc(t)}</h2><a href="#/artists">See all</a></div>
-      ${comms.length ? `<div class="hrow">${comms.map(s => `<a class="comm" href="#/s/${esc(s.id)}"><span class="comm-ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</span><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></a>`).join("")}</div>`
-        : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`}`; },
-  latest(t) { const ps = S.home.wv.posts;
-    return `<div class="hsec-h"><h2 class="h" data-title="latest">${esc(t)}</h2><a href="#/feed">Open the feed</a></div>
-      ${ps.length ? `<div class="hrow">${ps.map(p => { const a = artist(p.artist) || {name: p.author}; return `<a class="mini" href="#/p/${esc(p.id)}">${p.media[0] ? `<span class="mini-ph" style="background-image:url('${esc(p.media[0])}')"></span>` : ""}<span class="mini-hd">${av(a.name, p.avatar || a.image)}<span><b>${esc(a.name)}</b><small>${ago(p.ts)}</small></span></span><span class="mini-tx">${esc(firstLine({text: (p.text || "").replace(/^\*[\d.]+\*\n/, "")}).slice(0, 140))}</span><span class="mini-ft">♡ ${p.likes} · ${p.comments} comments</span></a>`; }).join("")}</div>`
-        : `<div class="panel empty"><b>Nothing yet</b>Artist posts from the Weverse threads show up here.</div>`}`; },
-  relnot(t) { const {rel, n} = S.home, tt = (t || "").split("|");
-    return `<div class="hgrid"><div><div class="hsec-h"><h2 class="h">${esc(tt[0] || "Releases")}</h2><a href="#/releases">All releases</a></div>
-        <div class="panel"><div class="upc">${rel.posts.length ? rel.posts.slice(0, 5).map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 60) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Teasers, debuts and comebacks appear here.</span>`}</div></div></div>
-      <div><div class="hsec-h"><h2 class="h">${esc(tt[1] || "Notices")}</h2><a href="#/notices">All notices</a></div>
-        <div class="panel"><div class="upc">${n.posts.length ? n.posts.map(p => `<a href="#/p/${esc(p.id)}"><i class="ntc"></i><span><b>${esc(firstLine(p).slice(0, 60) || "Notice")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing from the label yet.</span>`}</div></div></div></div>`; },
-  people(t) { const people = [...artistsOnly(), ...staffOnly()]; if (!people.length) return "";
-    return `<div class="hsec-h"><h2 class="h" data-title="people">${esc(t)}</h2><a href="#/artists">Everyone</a></div><div class="hrow ppl">${people.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name)}</span></a>`).join("")}</div>`; },
+  featured(x, c) { const items = c.featured.map(featuredItem).filter(Boolean);
+    if (!items.length) return S.editing ? head(x.title || TITLES.featured) + `<div class="panel empty">Nothing featured yet. Use "Feature on Home" on any post, artist or community, or add items under Featured in the editor.</div>` : "";
+    return head(x.title || TITLES.featured) + cardRow(items); },
+  comms(x) { const comms = (S.D.spaces || []).filter(s => s.section === "weverse");
+    return head(x.title || TITLES.comms, "#/artists", "See all") + (comms.length ? `<div class="hrow">${comms.map(s => `<a class="comm" href="#/s/${esc(s.id)}"><span class="comm-ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</span><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></a>`).join("")}</div>`
+      : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`); },
+  latest(x) { const ps = S.home.wv.posts;
+    return head(x.title || TITLES.latest, "#/feed", "Open the feed") + (ps.length ? `<div class="hrow">${ps.map(p => { const a = artist(p.artist) || {name: p.author}; return `<a class="mini" href="#/p/${esc(p.id)}">${p.media[0] ? `<span class="mini-ph" style="background-image:url('${esc(p.media[0])}')"></span>` : ""}<span class="mini-hd">${av(a.name, p.avatar || a.image)}<span><b>${esc(a.name)}</b><small>${ago(p.ts)}</small></span></span><span class="mini-tx">${esc(firstLine({text: (p.text || "").replace(/^\*[\d.]+\*\n/, "")}).slice(0, 140))}</span><span class="mini-ft">♡ ${p.likes} · ${p.comments} comments</span></a>`; }).join("")}</div>`
+      : `<div class="panel empty"><b>Nothing yet</b>Artist posts from the Weverse threads show up here.</div>`); },
+  relnot(x) { const {rel, n} = S.home, tt = (x.title || TITLES.relnot).split("|");
+    const list = (ps, ntc, empty) => `<div class="panel"><div class="upc">${ps.length ? ps.slice(0, 5).map(p => `<a href="#/p/${esc(p.id)}"><i${ntc ? ' class="ntc"' : p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 60) || "Post")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">${empty}</span>`}</div></div>`;
+    return `<div class="hgrid"><div>${head(tt[0] || "Releases", "#/releases", "All releases")}${list(rel.posts, false, "Teasers, debuts and comebacks appear here.")}</div><div>${head(tt[1] || "Notices", "#/notices", "All notices")}${list(n.posts, true, "Nothing from the label yet.")}</div></div>`; },
+  people(x) { const people = [...artistsOnly(), ...staffOnly()]; if (!people.length) return "";
+    return head(x.title || TITLES.people, "#/artists", "Everyone") + `<div class="hrow ppl">${people.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name)}</span></a>`).join("")}</div>`; },
+  // custom sections staff add
+  text: x => `<div class="cblock panel">${x.title ? `<h2 class="h">${esc(x.title)}</h2>` : ""}${x.body ? `<div class="post-body">${md(x.body)}</div>` : ""}${x.cta && x.href ? `<a class="btn" href="${esc(x.href)}" style="margin-top:14px">${esc(x.cta)}</a>` : ""}</div>`,
+  image: x => x.img ? `<a class="cimg"${x.href ? ` href="${esc(x.href)}"` : ""}><img src="${esc(x.img)}" alt="${esc(x.title || "")}">${x.title || x.body ? `<span class="cimg-t">${x.title ? `<b>${esc(x.title)}</b>` : ""}${x.body ? `<small>${esc(x.body)}</small>` : ""}</span>` : ""}</a>` : (S.editing ? `<div class="panel empty">Add a picture to this banner in the editor.</div>` : ""),
+  links: x => `${x.title ? head(x.title) : ""}<div class="clinks">${(x.items || []).filter(i => i.label).map(i => `<a class="btn ghost" href="${esc(i.href || "#/")}"${/^https?:/.test(i.href || "") ? ' target="_blank" rel="noopener"' : ""}>${esc(i.label)}</a>`).join("") || (S.editing ? `<span class="sub">Add buttons in the editor.</span>` : "")}</div>`,
+  picks(x) { const items = (x.items || []).map(featuredItem).filter(Boolean); return items.length ? (x.title ? head(x.title) : "") + cardRow(items) : (S.editing ? `${head(x.title || "Picks")}<div class="panel empty">Add items in the editor.</div>` : ""); },
 };
-const TITLES = {comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
 function renderHome() {
   const c = S.editing ? S.draft : siteCfg(), staff = S.me && S.me.staff;
+  applyLook(c);
   const bar = c.bar.on && c.bar.text ? `<a class="annbar" ${c.bar.link ? `href="${esc(c.bar.link)}"` : ""}>${esc(c.bar.text)}</a>` : "";
   app.innerHTML = (S.editing ? editorBar() : "") + bar + c.sections.filter(x => x.on || S.editing).map((x, i) => {
-    const inner = BUILD[x.id](c.titles[x.id] || TITLES[x.id] || "");
+    const kind = SECTIONS[x.id] ? x.id : x.type, inner = (BUILD[kind] || (() => ""))(x, c);
     if (!inner && !S.editing) return "";
-    const tools = S.editing ? `<div class="ed-tools" role="toolbar" aria-label="${esc(SECTIONS[x.id])}"><span class="ed-grip" title="Drag to move" aria-hidden="true">⠿</span><b>${esc(SECTIONS[x.id])}</b>
+    const name = SECTIONS[x.id] || (CUSTOM_TYPES[x.type] + (x.title ? ` · ${x.title}` : ""));
+    const tools = S.editing ? `<div class="ed-tools" role="toolbar" aria-label="${esc(name)}"><span class="ed-grip" aria-hidden="true">⠿</span><b>${esc(name)}</b>
       <button type="button" data-ed="up" data-i="${i}" aria-label="Move up"${i ? "" : " disabled"}>↑</button><button type="button" data-ed="down" data-i="${i}" aria-label="Move down"${i < c.sections.length - 1 ? "" : " disabled"}>↓</button>
-      <span class="ed-seg" role="group" aria-label="Size">${["s", "m", "l"].map(z => `<button type="button" data-ed="size" data-z="${z}" data-i="${i}" aria-pressed="${x.size === z}">${z.toUpperCase()}</button>`).join("")}</span>
-      ${TITLES[x.id] ? `<button type="button" data-ed="rename" data-i="${i}">Rename</button>` : ""}<button type="button" data-ed="toggle" data-i="${i}">${x.on ? "Hide" : "Show"}</button></div>` : "";
-    return `<section class="hsec sz-${x.size}${x.on ? "" : " ed-off"}${S.editing ? " ed" : ""}" data-sec="${x.id}" ${S.editing ? `draggable="true" data-i="${i}"` : ""}>${tools}${inner}</section>`;
-  }).join("") + (staff && !S.editing ? `<button class="ed-fab" type="button" id="edgo">Edit the site</button>` : "");
-  // featured banner
-  const sl = $$(".hh-slide"), dots = $$(".hh-dots button");
-  let cur = 0;
-  const show = i => { cur = i; sl.forEach((x, k) => { x.classList.toggle("on", k === i); x.setAttribute("aria-hidden", k !== i); }); dots.forEach((d, k) => d.setAttribute("aria-selected", k === i));
-    const im = $("#hhi"), sd = homeSlides()[i]; if (im && sd) im.src = sd.img || "vivid-ent.jpg"; };
-  dots.forEach(d => d.onclick = () => { show(+d.dataset.i); clearInterval(renderHome.t); });
-  clearInterval(renderHome.t);
-  if (sl.length > 1 && !S.editing && prefs().motion !== "reduce" && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    renderHome.t = setInterval(() => { if (!document.contains(sl[0])) return clearInterval(renderHome.t); show((cur + 1) % sl.length); }, 7000);
-  $("#edgo") && ($("#edgo").onclick = () => { S.editing = true; S.draft = siteCfg(); renderHome(); });
+      <span class="ed-seg" role="group" aria-label="Size">${["s", "m", "l"].map(z => `<button type="button" data-ed="size" data-z="${z}" data-i="${i}" aria-pressed="${(x.size || "m") === z}">${z.toUpperCase()}</button>`).join("")}</span>
+      <button type="button" data-ed="edit" data-i="${i}">Edit</button><button type="button" data-ed="toggle" data-i="${i}">${x.on ? "Hide" : "Show"}</button>${SECTIONS[x.id] ? "" : `<button type="button" data-ed="del" data-i="${i}">Delete</button>`}</div>` : "";
+    return `<section class="hsec sz-${x.size || "m"}${x.on ? "" : " ed-off"}${S.editing ? " ed" : ""}" data-sec="${esc(x.id)}" ${S.editing ? `draggable="true" data-i="${i}"` : ""}>${tools}${inner}</section>`;
+  }).join("") + (S.editing ? `<button class="btn ghost ed-add" type="button" id="edadd">+ Add a section</button>` : "") + (staff && !S.editing ? `<button class="ed-fab" type="button" id="edgo">Edit the site</button>` : "");
+  bindBanner();
+  $("#edgo") && ($("#edgo").onclick = startEditing);
   if (S.editing) bindEditor();
 }
+function startEditing() { S.editing = true; S.draft = siteCfg(); S.edTab = S.edTab || "banner"; renderHome(); }
 
 // ---------------------------------------------------------------- the staff editor
 function editorBar() {
-  return `<div class="edbar" role="region" aria-label="Site editor"><div><b>Editing the site</b><span>Drag sections or use the arrows, pick a size, hide or rename. Everyone sees it after you save.</span></div>
-    <div class="row"><button class="btn ghost sm" type="button" id="edset">Banner, slides and colours</button><button class="btn ghost sm" type="button" id="edreset">Reset to default</button>
+  return `<div class="edbar" role="region" aria-label="Site editor"><div><b>Editing the site</b><span>Drag sections, use the arrows and S/M/L, or open the full editor. Nothing is public until you save.</span></div>
+    <div class="row"><button class="btn silver sm" type="button" id="edopen">Open the full editor</button><button class="btn ghost sm" type="button" id="edreset">Reset everything</button>
     <button class="btn ghost sm" type="button" id="edx">Discard</button><button class="btn sm" type="button" id="edsave">Save for everyone</button></div></div>`;
 }
 function bindEditor() {
   const d = S.draft, re = () => renderHome();
   app.onclick = e => {
     const b = e.target.closest("[data-ed]"); if (!b) return;
-    const i = +b.dataset.i, L = d.sections;
-    if (b.dataset.ed === "up" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
-    if (b.dataset.ed === "down" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
-    if (b.dataset.ed === "size") L[i].size = b.dataset.z;
-    if (b.dataset.ed === "toggle") L[i].on = !L[i].on;
-    if (b.dataset.ed === "rename") { const id = L[i].id, cur = d.titles[id] || TITLES[id];
-      const v = prompt(id === "relnot" ? "Titles for both halves, separated by |" : "Section title", cur); if (v !== null) d.titles[id] = v.trim().slice(0, 60) || TITLES[id]; }
+    const i = +b.dataset.i, L = d.sections, act = b.dataset.ed;
+    if (act === "up" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+    if (act === "down" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+    if (act === "size") L[i].size = b.dataset.z;
+    if (act === "toggle") L[i].on = !L[i].on;
+    if (act === "del" && confirm("Delete this section?")) L.splice(i, 1);
+    if (act === "edit") { S.edTab = L[i].id === "hero" ? "banner" : L[i].id === "featured" ? "featured" : "home"; S.edFocus = L[i].id; return openEditor(); }
     re();
   };
-  // drag to reorder
   let from = null;
   $$("[data-sec][draggable]").forEach(el => {
     el.ondragstart = e => { from = +el.dataset.i; el.classList.add("ed-drag"); e.dataTransfer.effectAllowed = "move"; };
@@ -256,57 +347,150 @@ function bindEditor() {
     el.ondragleave = () => el.classList.remove("ed-over");
     el.ondrop = e => { e.preventDefault(); const to = +el.dataset.i; if (from === null || from === to) return re(); const [m] = d.sections.splice(from, 1); d.sections.splice(to, 0, m); from = null; re(); };
   });
-  $("#edx").onclick = () => { S.editing = false; S.draft = null; applyLook(); re(); };
-  $("#edreset").onclick = () => { if (confirm("Put the home page back to the original layout? Nothing is saved until you press Save.")) { S.draft = JSON.parse(JSON.stringify(SITE_DEFAULT)); re(); } };
-  $("#edsave").onclick = async e => { e.target.disabled = true;
-    try { await api("/site", {method: "POST", body: JSON.stringify({site: S.draft})}); S.site = S.draft; S.editing = false; S.draft = null; applyLook(); toast("Saved. Everyone sees the new layout now."); re(); }
-    catch (err) { toast(err.message); e.target.disabled = false; } };
-  $("#edset").onclick = siteDrawer;
+  $("#edx").onclick = () => { S.editing = false; S.draft = null; re(); };
+  $("#edreset").onclick = () => { if (confirm("Put the whole site back to how it started: banners, sections, colours, fonts, menu and logo text? Nothing is saved until you press Save.")) { S.draft = clone(SITE_DEFAULT); re(); } };
+  $("#edsave").onclick = saveSite;
+  $("#edopen").onclick = () => openEditor();
+  $("#edadd").onclick = () => { S.edTab = "home"; openEditor("add"); };
 }
-function siteDrawer() {
-  const d = S.draft;
-  const slideRow = (x, i) => `<fieldset class="slide-ed" data-s="${i}"><legend>Slide ${i + 1}</legend>
-    <div class="g2"><label>Small line<input class="inp" data-k="eyebrow" value="${esc(x.eyebrow || "")}" maxlength="80"></label><label>Button text<input class="inp" data-k="cta" value="${esc(x.cta || "")}" maxlength="40"></label></div>
-    <label>Headline<input class="inp" data-k="title" value="${esc(x.title || "")}" maxlength="90"></label>
-    <label>Text<textarea class="inp" data-k="text" maxlength="240" style="min-height:70px">${esc(x.text || "")}</textarea></label>
-    <div class="g2"><label>Button link<input class="inp" data-k="href" value="${esc(x.href || "")}" placeholder="#/feed or https://…"></label><label>Picture link<input class="inp" data-k="img" value="${esc(x.img || "")}" placeholder="https://…"></label></div>
-    <button type="button" class="lnk" data-rm="${i}">Remove this slide</button></fieldset>`;
-  const el = document.createElement("div");
-  el.className = "drawer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Banner, slides and colours");
-  el.innerHTML = `<div class="drawer-in"><div class="row" style="justify-content:space-between"><h2 class="h">Banner, slides and colours</h2><button type="button" class="btn ghost sm" id="dx">Done</button></div>
-    <h3 class="dh">Announcement bar</h3><p class="note">A strip at the very top of the home page.</p>
-    <label class="chk"><input type="checkbox" id="b_on"${d.bar.on ? " checked" : ""}> Show the bar</label>
-    <label>Text<input class="inp" id="b_t" value="${esc(d.bar.text)}" maxlength="140" placeholder="Wysteria's debut teaser drops Friday"></label>
-    <label>Link (optional)<input class="inp" id="b_l" value="${esc(d.bar.link)}" placeholder="#/releases or https://…"></label>
-    <h3 class="dh">Featured banner</h3>
-    <label class="chk"><input type="checkbox" id="s_auto"${d.autoSlides ? " checked" : ""}> Also show the latest notice and release automatically</label>
-    <div id="slides">${d.slides.map(slideRow).join("")}</div>
-    <button type="button" class="btn ghost sm" id="s_add"${d.slides.length >= 6 ? " disabled" : ""}>Add a slide</button>
-    <h3 class="dh">Look</h3>
-    <label>Main colour<span class="row">${["#8A2042", "#7A0035", "#D4416E", "#5B0679", "#4E1F8A", "#24101A"].map(c => `<button type="button" class="swatch${d.look.accent.toLowerCase() === c.toLowerCase() ? " on" : ""}" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join("")}<input type="color" id="l_c" value="${esc(d.look.accent)}" aria-label="Any colour"></span></label>
-    <label>Corner roundness <output id="l_ro">${d.look.radius}px</output><input type="range" id="l_r" min="4" max="32" step="2" value="${d.look.radius}"></label>
-    <label>Overall size <output id="l_so">${Math.round(d.look.scale * 100)}%</output><input type="range" id="l_s" min="0.85" max="1.2" step="0.05" value="${d.look.scale}"></label>
-    <p class="note">Changes show on the page behind this panel. Nothing is public until you press "Save for everyone".</p></div>`;
-  document.body.appendChild(el);
-  const preview = () => { const keep = S.site; S.site = d; applyLook(); S.site = keep; renderHome(); document.body.appendChild(el); };
-  const readSlides = () => { d.slides = $$(".slide-ed", el).map(f => Object.fromEntries($$("[data-k]", f).map(i => [i.dataset.k, i.value.trim()]))); };
-  el.oninput = e => {
-    if (e.target.closest(".slide-ed")) readSlides();
-    d.bar.on = $("#b_on", el).checked; d.bar.text = $("#b_t", el).value; d.bar.link = $("#b_l", el).value; d.autoSlides = $("#s_auto", el).checked;
-    if (e.target.id === "l_c") { d.look.accent = e.target.value; $$(".swatch", el).forEach(s => s.classList.remove("on")); }
-    if (e.target.id === "l_r") { d.look.radius = +e.target.value; $("#l_ro", el).textContent = d.look.radius + "px"; }
-    if (e.target.id === "l_s") { d.look.scale = +e.target.value; $("#l_so", el).textContent = Math.round(d.look.scale * 100) + "%"; }
-    clearTimeout(siteDrawer.t); siteDrawer.t = setTimeout(preview, 250);
+async function saveSite(e) {
+  const btn = e && e.target; if (btn) btn.disabled = true;
+  try { await api("/site", {method: "POST", body: JSON.stringify({site: S.draft})}); S.site = S.draft; S.editing = false; S.draft = null; $(".drawer")?.remove(); toast("Saved. Everyone sees the new site now."); renderHome(); }
+  catch (err) { toast(err.message); if (btn) btn.disabled = false; }
+}
+async function uploadPic(file) {
+  if (!file) return "";
+  toast("Uploading the picture…");
+  const r = await api("/upload", {method: "POST", body: file, headers: {"Content-Type": file.type}});
+  toast("Picture added."); return r.url;
+}
+// one field helper for the editor forms: data-path is where the value lives in the draft
+const fld = (label, path, val, o = {}) => {
+  const id = "f" + uid(), v = esc(val ?? "");
+  if (o.type === "area") return `<label for="${id}">${label}<textarea class="inp" id="${id}" data-path="${path}" maxlength="${o.max || 600}" rows="${o.rows || 3}">${v}</textarea></label>`;
+  if (o.type === "select") return `<label for="${id}">${label}<select class="inp" id="${id}" data-path="${path}">${o.opts.map(([k, t]) => `<option value="${esc(k)}"${String(val) === String(k) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  if (o.type === "color") return `<label for="${id}" class="colf">${label}<span class="row"><input type="color" id="${id}" data-path="${path}" value="${v}"><code>${v}</code></span></label>`;
+  if (o.type === "range") return `<label for="${id}">${label} <output>${o.show ? o.show(val) : v}</output><input type="range" id="${id}" data-path="${path}" min="${o.min}" max="${o.max}" step="${o.step}" value="${v}"></label>`;
+  if (o.type === "check") return `<label class="chk"><input type="checkbox" data-path="${path}"${val ? " checked" : ""}> ${label}</label>`;
+  if (o.type === "img") return `<label for="${id}">${label}<span class="imgf">${val ? `<img src="${v}" alt="">` : ""}<input class="inp" id="${id}" data-path="${path}" value="${v}" placeholder="Paste a picture link, or upload"><span class="row"><label class="btn ghost sm upl">Upload<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-up="${path}" hidden></label>${val ? `<button type="button" class="lnk" data-clear="${path}">Remove picture</button>` : ""}</span></span></label>`;
+  return `<label for="${id}">${label}<input class="inp" id="${id}" data-path="${path}" value="${v}" maxlength="${o.max || 140}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ""}></label>`;
+};
+const getP = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
+function setP(o, p, v) { const ks = p.split("."), last = ks.pop(); const t = ks.reduce((a, k) => a[k], o); t[last] = v; }
+const KIND_OPTS = [["custom", "My own banner"], ["notice", "Latest VIVID notice"], ["release", "Latest release"], ["welcome", "Welcome to HUE"], ["artist", "An artist or staff member"], ["space", "A community"], ["post", "A post"]];
+const pickOpts = kind => kind === "artist" ? (S.D.artists || []).map(a => [a.slug, a.name]) : kind === "space" ? (S.D.spaces || []).filter(s => s.section === "weverse").map(s => [s.id, spaceName(s)]) : [];
+const ED_TABS = [["banner", "Banners"], ["home", "Home sections"], ["featured", "Featured"], ["look", "Colours and fonts"], ["brand", "Logo, menu and footer"], ["bar", "Announcement bar"]];
+function edTabHtml(t, d) {
+  if (t === "banner") return `<p class="note">These swipe across the top of Home. Pick what each one shows: your own text and picture, or something live from HUE. Text you type overrides what's pulled in automatically.</p>
+    <div class="g2">${fld("Change every (seconds)", "banner.interval", d.banner.interval, {type: "range", min: 3, max: 15, step: 1, show: v => v + "s"})}${fld("Height", "banner.height", d.banner.height, {type: "select", opts: [["s", "Short"], ["m", "Medium"], ["l", "Tall"], ["xl", "Full screen"]]})}</div>
+    ${d.banner.slides.map((x, i) => `<fieldset class="slide-ed${x.on === false ? " off" : ""}"><legend>Banner ${i + 1}${x.on === false ? " (hidden)" : ""}</legend>
+      <div class="row ed-mini"><button type="button" data-sl="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-sl="down" data-i="${i}"${i < d.banner.slides.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button><button type="button" data-sl="toggle" data-i="${i}">${x.on === false ? "Show" : "Hide"}</button><button type="button" data-sl="del" data-i="${i}">Delete</button></div>
+      <div class="g2">${fld("Shows", `banner.slides.${i}.kind`, x.kind, {type: "select", opts: KIND_OPTS})}${["artist", "space"].includes(x.kind) ? fld("Which one", `banner.slides.${i}.ref`, x.ref, {type: "select", opts: [["", "Pick…"], ...pickOpts(x.kind)]}) : x.kind === "post" ? fld("Post link or ID", `banner.slides.${i}.ref`, x.ref, {ph: "Use “Put in the banner” on a post"}) : "<span></span>"}</div>
+      ${fld("Small line above the headline", `banner.slides.${i}.eyebrow`, x.eyebrow, {max: 80, ph: x.kind === "custom" ? "" : "Leave empty to use the automatic one"})}
+      ${fld("Headline", `banner.slides.${i}.title`, x.title, {max: 90})}${fld("Text", `banner.slides.${i}.text`, x.text, {type: "area", max: 260, rows: 2})}
+      <div class="g2">${fld("Button text", `banner.slides.${i}.cta`, x.cta, {max: 40})}${fld("Button link", `banner.slides.${i}.href`, x.href, {ph: "#/feed or https://…"})}</div>
+      ${fld("Picture (fills the whole banner)", `banner.slides.${i}.img`, x.img, {type: "img"})}
+      <div class="g2">${fld("Colour", `banner.slides.${i}.theme`, x.theme || "wine", {type: "select", opts: Object.entries(THEMES)})}${fld("Text position", `banner.slides.${i}.align`, x.align || "left", {type: "select", opts: [["left", "Left"], ["center", "Centre"], ["right", "Right"]]})}</div></fieldset>`).join("")}
+    <button type="button" class="btn ghost sm" data-sl="add"${d.banner.slides.length >= 12 ? " disabled" : ""}>+ Add a banner</button>`;
+  if (t === "home") return `<p class="note">Everything on the home page, top to bottom. You can also drag sections on the page itself.</p>
+    ${d.sections.map((x, i) => { const custom = !SECTIONS[x.id], nm = SECTIONS[x.id] || CUSTOM_TYPES[x.type];
+      return `<fieldset class="slide-ed${x.on ? "" : " off"}${S.edFocus === x.id ? " focus" : ""}" id="sec-${esc(x.id)}"><legend>${esc(nm)}${x.on ? "" : " (hidden)"}</legend>
+      <div class="row ed-mini"><button type="button" data-se="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-se="down" data-i="${i}"${i < d.sections.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button><button type="button" data-se="toggle" data-i="${i}">${x.on ? "Hide" : "Show"}</button>${custom ? `<button type="button" data-se="del" data-i="${i}">Delete</button>` : ""}</div>
+      <div class="g2">${fld("Size", `sections.${i}.size`, x.size || "m", {type: "select", opts: [["s", "Small"], ["m", "Medium"], ["l", "Large"]]})}${x.id === "hero" || x.id === "live" ? "<span></span>" : fld(x.id === "relnot" ? "Titles (Releases|Notices)" : "Title", `sections.${i}.title`, x.title ?? (TITLES[x.id] || ""), {max: 70})}</div>
+      ${x.type === "text" ? fld("Text (Discord formatting works: **bold**, *italic*, links)", `sections.${i}.body`, x.body, {type: "area", max: 2000, rows: 5}) + `<div class="g2">${fld("Button text", `sections.${i}.cta`, x.cta)}${fld("Button link", `sections.${i}.href`, x.href)}</div>` : ""}
+      ${x.type === "image" ? fld("Picture", `sections.${i}.img`, x.img, {type: "img"}) + fld("Caption", `sections.${i}.body`, x.body, {max: 160}) + fld("Link when clicked", `sections.${i}.href`, x.href) : ""}
+      ${x.type === "links" ? (x.items || []).map((it, k) => `<div class="g2">${fld(`Button ${k + 1}`, `sections.${i}.items.${k}.label`, it.label, {max: 40})}${fld("Link", `sections.${i}.items.${k}.href`, it.href)}</div>`).join("") + `<button type="button" class="lnk" data-se="addlink" data-i="${i}">+ Add a button</button>` : ""}
+      ${x.type === "picks" ? pickList(`sections.${i}.items`, x.items || []) : ""}</fieldset>`; }).join("")}
+    <fieldset class="slide-ed" id="addsec"><legend>Add a section</legend><div class="row">${Object.entries(CUSTOM_TYPES).map(([k, v]) => `<button type="button" class="btn ghost sm" data-se="add" data-t="${k}">${v}</button>`).join("")}</div></fieldset>`;
+  if (t === "featured") return `<p class="note">The Featured row on Home. Use “Feature on Home” on any post, artist or community page, or add them here.</p>${pickList("featured", d.featured)}`;
+  if (t === "look") return `<h3 class="dh">Colours</h3><div class="g3">${fld("Main", "look.accent", d.look.accent, {type: "color"})}${fld("Second", "look.accent2", d.look.accent2, {type: "color"})}${fld("Third", "look.accent3", d.look.accent3, {type: "color"})}</div>
+    <h3 class="dh">Light mode</h3><div class="g3">${fld("Background", "look.light.bg", d.look.light.bg, {type: "color"})}${fld("Cards", "look.light.card", d.look.light.card, {type: "color"})}${fld("Text", "look.light.ink", d.look.light.ink, {type: "color"})}</div>
+    <h3 class="dh">Dark mode</h3><div class="g3">${fld("Background", "look.dark.bg", d.look.dark.bg, {type: "color"})}${fld("Cards", "look.dark.card", d.look.dark.card, {type: "color"})}${fld("Text", "look.dark.ink", d.look.dark.ink, {type: "color"})}</div>
+    <h3 class="dh">Fonts</h3><div class="g2">${fld("Headings", "look.headFont", d.look.headFont, {type: "select", opts: [...FONTS.serif, ...FONTS.sans].map(f => [f, f])})}${fld("Everything else", "look.bodyFont", d.look.bodyFont, {type: "select", opts: [...FONTS.sans, ...FONTS.serif].map(f => [f, f])})}</div>
+    <h3 class="dh">Shape and size</h3>${fld("Corner roundness", "look.radius", d.look.radius, {type: "range", min: 0, max: 32, step: 2, show: v => v + "px"})}${fld("Overall size", "look.scale", d.look.scale, {type: "range", min: .85, max: 1.2, step: .05, show: v => Math.round(v * 100) + "%"})}
+    <p class="note">Members can still pick their own colour, light or dark mode and text size in their settings.</p>`;
+  if (t === "brand") return `<h3 class="dh">Logo</h3><div class="g2">${fld("Name", "brand.name", d.brand.name, {max: 24})}${fld("Small text after it", "brand.by", d.brand.by, {max: 30})}</div>
+    ${fld("Mark", "brand.mark", d.brand.mark, {type: "select", opts: [["swatches", "Colour swatches"], ["prism", "Prism H"], ["none", "None"]]})}
+    <h3 class="dh">Menu</h3><p class="note">Rename, reorder or hide the menu links.</p>
+    ${d.nav.map((n, i) => `<div class="navrow"><div class="row ed-mini"><button type="button" data-nv="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-nv="down" data-i="${i}"${i < d.nav.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button></div>${fld(NAV.find(x => x[0] === n.id)[1], `nav.${i}.label`, n.label, {max: 20})}${n.id === "home" ? "" : fld("Show", `nav.${i}.on`, n.on, {type: "check"})}</div>`).join("")}
+    <h3 class="dh">Footer</h3>${fld("Footer text", "brand.footer", d.brand.footer, {max: 200})}`;
+  if (t === "bar") return `<p class="note">A strip at the very top of Home.</p>${fld("Show the bar", "bar.on", d.bar.on, {type: "check"})}${fld("Text", "bar.text", d.bar.text, {ph: "Wysteria's debut teaser drops Friday"})}${fld("Link (optional)", "bar.link", d.bar.link, {ph: "#/releases or https://…"})}`;
+  return "";
+}
+function pickList(path, items) {
+  return `${items.map((f, k) => `<fieldset class="slide-ed"><legend>Item ${k + 1}</legend><div class="row ed-mini"><button type="button" data-pk="up" data-path="${path}" data-i="${k}"${k ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-pk="down" data-path="${path}" data-i="${k}"${k < items.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button><button type="button" data-pk="del" data-path="${path}" data-i="${k}">Remove</button></div>
+    <div class="g2">${fld("What", `${path}.${k}.kind`, f.kind, {type: "select", opts: [["artist", "An artist or staff member"], ["space", "A community"], ["post", "A post"], ["link", "A link"]]})}${["artist", "space"].includes(f.kind) ? fld("Which one", `${path}.${k}.ref`, f.ref, {type: "select", opts: [["", "Pick…"], ...pickOpts(f.kind)]}) : f.kind === "post" ? fld("Post link or ID", `${path}.${k}.ref`, f.ref) : fld("Link", `${path}.${k}.href`, f.href)}</div>
+    ${fld("Title (optional)", `${path}.${k}.title`, f.title, {max: 70})}${fld("Picture (optional)", `${path}.${k}.img`, f.img, {type: "img"})}</fieldset>`).join("")}
+    <button type="button" class="btn ghost sm" data-pk="add" data-path="${path}">+ Add an item</button>`;
+}
+function openEditor(focus) {
+  $(".drawer")?.remove();
+  const d = S.draft, el = document.createElement("div");
+  el.className = "drawer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Site editor");
+  const paint = () => {
+    const keep = el.querySelector(".drawer-body")?.scrollTop || 0;
+    el.innerHTML = `<div class="drawer-in"><div class="drawer-hd"><h2 class="h">Site editor</h2><div class="row"><button type="button" class="btn ghost sm" id="dx">Close</button><button type="button" class="btn sm" id="dsave">Save for everyone</button></div></div>
+      <div class="edtabs" role="tablist">${ED_TABS.map(([k, v]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.edTab === k}">${v}</button>`).join("")}</div>
+      <div class="drawer-body">${edTabHtml(S.edTab, d)}</div></div>`;
+    el.querySelector(".drawer-body").scrollTop = keep;
   };
-  el.onclick = e => {
+  const refresh = () => { clearTimeout(openEditor.t); openEditor.t = setTimeout(() => { renderHome(); document.body.appendChild(el); }, 200); };
+  paint(); document.body.appendChild(el);
+  if (focus === "add") el.querySelector("#addsec")?.scrollIntoView();
+  else if (S.edFocus) { el.querySelector("#sec-" + CSS.escape(S.edFocus))?.scrollIntoView(); S.edFocus = null; }
+  const num = p => ["banner.interval", "look.radius", "look.scale"].includes(p);
+  el.addEventListener("input", e => {
+    const t = e.target, p = t.dataset.path; if (!p) return;
+    let v = t.type === "checkbox" ? t.checked : t.value;
+    if (num(p)) v = +v;
+    if (/\.ref$/.test(p) && typeof v === "string") v = v.replace(/^.*#\/p\//, "").trim();
+    setP(d, p, v);
+    if (t.type === "range") t.previousElementSibling && (t.previousElementSibling.textContent = p === "look.scale" ? Math.round(v * 100) + "%" : p === "banner.interval" ? v + "s" : v + "px");
+    if (t.type === "color") t.nextElementSibling.textContent = v;
+    if (/\.kind$/.test(p)) { paint(); }
+    refresh();
+  });
+  el.addEventListener("change", async e => {
+    const t = e.target;
+    if (t.dataset.up) { try { const url = await uploadPic(t.files[0]); if (url) { setP(d, t.dataset.up, url); paint(); refresh(); } } catch (err) { toast(err.message); } }
+  });
+  el.addEventListener("click", e => {
     if (e.target === el || e.target.id === "dx") { el.remove(); renderHome(); return; }
-    const sw = e.target.closest(".swatch"); if (sw) { d.look.accent = sw.dataset.c; $$(".swatch", el).forEach(s => s.classList.toggle("on", s === sw)); $("#l_c", el).value = sw.dataset.c; preview(); }
-    if (e.target.id === "s_add") { readSlides(); d.slides.push({eyebrow: "", title: "", text: "", cta: "Open", href: "#/feed", img: ""}); $("#slides", el).innerHTML = d.slides.map(slideRow).join(""); e.target.disabled = d.slides.length >= 6; }
-    const rm = e.target.closest("[data-rm]"); if (rm) { readSlides(); d.slides.splice(+rm.dataset.rm, 1); $("#slides", el).innerHTML = d.slides.map(slideRow).join(""); preview(); }
-  };
+    if (e.target.id === "dsave") return saveSite(e);
+    const tb = e.target.closest("[data-tab]"); if (tb) { S.edTab = tb.dataset.tab; paint(); return; }
+    const cl = e.target.closest("[data-clear]"); if (cl) { setP(d, cl.dataset.clear, ""); paint(); refresh(); return; }
+    const mv = (arr, i, dir) => { const j = i + dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+    const sl = e.target.closest("[data-sl]"); if (sl) { const A = d.banner.slides, i = +sl.dataset.i, a = sl.dataset.sl;
+      if (a === "add") A.push({id: uid(), kind: "custom", on: true, eyebrow: "", title: "New banner", text: "", cta: "", href: "", img: "", theme: "wine", align: "left"});
+      if (a === "up") mv(A, i, -1); if (a === "down") mv(A, i, 1); if (a === "toggle") A[i].on = A[i].on === false; if (a === "del" && confirm("Delete this banner?")) A.splice(i, 1);
+      paint(); refresh(); return; }
+    const se = e.target.closest("[data-se]"); if (se) { const A = d.sections, i = +se.dataset.i, a = se.dataset.se;
+      if (a === "add") { const t = se.dataset.t, x = {id: "c_" + uid(), type: t, on: true, size: "m", title: t === "text" ? "A note from VIVID" : t === "picks" ? "Picks" : "", body: "", items: t === "links" ? [{label: "Join the Discord", href: S.D.discord || ""}] : []}; A.push(x); S.edFocus = x.id; }
+      if (a === "up") mv(A, i, -1); if (a === "down") mv(A, i, 1); if (a === "toggle") A[i].on = !A[i].on; if (a === "del" && confirm("Delete this section?")) A.splice(i, 1);
+      if (a === "addlink") (A[i].items ||= []).push({label: "", href: ""});
+      paint(); if (S.edFocus) { el.querySelector("#sec-" + CSS.escape(S.edFocus))?.scrollIntoView(); S.edFocus = null; } refresh(); return; }
+    const pk = e.target.closest("[data-pk]"); if (pk) { const A = getP(d, pk.dataset.path), i = +pk.dataset.i, a = pk.dataset.pk;
+      if (a === "add") A.push({kind: "artist", ref: "", title: "", img: ""}); if (a === "up") mv(A, i, -1); if (a === "down") mv(A, i, 1); if (a === "del") A.splice(i, 1);
+      paint(); refresh(); return; }
+    const nv = e.target.closest("[data-nv]"); if (nv) { mv(d.nav, +nv.dataset.i, nv.dataset.nv === "up" ? -1 : 1); paint(); refresh(); return; }
+  });
   el.addEventListener("keydown", e => { if (e.key === "Escape") { el.remove(); renderHome(); } });
-  $("#dx", el).focus();
+  $("#dx", el)?.focus();
 }
+// "Feature on Home" / "Put in the banner" buttons on posts, artists and communities (staff)
+function staffPinBtns(kind, ref) {
+  if (!(S.me && S.me.staff)) return "";
+  return `<span class="pinbtns"><button type="button" class="btn ghost sm" data-pin="feat" data-kind="${kind}" data-ref="${esc(ref)}">Feature on Home</button><button type="button" class="btn ghost sm" data-pin="banner" data-kind="${kind}" data-ref="${esc(ref)}">Put in the banner</button></span>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-pin]"); if (!b) return;
+  const c = siteCfg(), item = {kind: b.dataset.kind, ref: b.dataset.ref};
+  if (b.dataset.pin === "feat") { if (c.featured.some(f => f.kind === item.kind && f.ref === item.ref)) return toast("That's already featured on Home."); c.featured.unshift(item); }
+  else c.banner.slides.unshift({id: uid(), ...item, on: true, theme: "wine", align: "left"});
+  b.disabled = true;
+  try { await api("/site", {method: "POST", body: JSON.stringify({site: c})}); S.site = c; toast(b.dataset.pin === "feat" ? "Featured on Home." : "Added as the first banner on Home."); }
+  catch (err) { toast(err.message); } b.disabled = false;
+});
 
 // ---------------------------------------------------------------- personal settings
 function pgSettings() {
@@ -315,6 +499,7 @@ function pgSettings() {
     <h2 class="dh">Appearance</h2>
     <fieldset><legend>Theme</legend><div class="opts">${opt("theme", "light", "Light")}${opt("theme", "dark", "Dark")}${opt("theme", "auto", "Match my device")}</div></fieldset>
     <fieldset><legend>Colour</legend><div class="row">${[["", "Site colour (default)"], ["#D4416E", "Rose"], ["#5B0679", "Purple"], ["#4E1F8A", "Indigo"], ["#7A0035", "Deep wine"]].map(([c, n]) => `<label class="opt sw-opt"><input type="radio" name="accent" value="${c}"${p.accent === c ? " checked" : ""}><span><i style="background:${c || "#8A2042"}"></i>${n}</span></label>`).join("")}</div></fieldset>
+    <fieldset><legend>Corners</legend><div class="opts">${opt("corners", "", "Site default")}${opt("corners", "square", "Square")}${opt("corners", "soft", "Slightly rounded")}${opt("corners", "round", "Rounded")}</div></fieldset>
     <fieldset><legend>Text size</legend><div class="opts">${opt("size", "s", "Small")}${opt("size", "m", "Normal")}${opt("size", "l", "Large")}${opt("size", "xl", "Extra large")}</div></fieldset>
     <fieldset><legend>Spacing</legend><div class="opts">${opt("density", "comfy", "Comfortable")}${opt("density", "compact", "Compact")}</div></fieldset>
     <fieldset><legend>Motion</legend><div class="opts">${opt("motion", "full", "Animations on")}${opt("motion", "reduce", "Keep things still")}</div></fieldset>
@@ -322,8 +507,8 @@ function pgSettings() {
     <fieldset><legend>Open the feed on</legend><div class="opts">${opt("feedTab", "artist", "Artists")}${opt("feedTab", "fan", "Fans")}${opt("feedTab", "media", "Media")}${opt("feedTab", "notice", "Notices")}</div></fieldset>
     <label class="chk"><input type="checkbox" name="fans"${p.fans ? " checked" : ""}> Show the Fans tab</label>
     <div class="row" style="margin-top:22px;justify-content:space-between"><button type="button" class="btn ghost" id="sreset">Back to defaults</button>${S.me ? `<a class="btn ghost" href="#/me">Your profile</a>` : `<a class="btn" href="#/signin">Sign in with Discord</a>`}</div>
-    ${S.me && S.me.staff ? `<div class="staffbox"><b>Staff</b><p>Change the home page for everyone: move, resize, hide or rename sections, add an announcement bar and banner slides, and set the site's colours.</p><a class="btn" href="#/" id="edlink">Edit the site</a></div>` : ""}</form>`;
-  $("#sf").onchange = () => { const f = new FormData($("#sf")), n = prefs(); for (const k of ["theme", "accent", "size", "density", "motion", "feedTab"]) n[k] = f.get(k) ?? n[k]; n.fans = !!f.get("fans"); savePrefs(n); S.feedTab = n.feedTab; toast("Saved."); };
+    ${S.me && S.me.staff ? `<div class="staffbox"><b>Staff</b><p>Change the site for everyone: banners, home sections, featured picks, colours, fonts, logo text, menu, footer and the announcement bar.</p><a class="btn" href="#/" id="edlink">Edit the site</a></div>` : ""}</form>`;
+  $("#sf").onchange = () => { const f = new FormData($("#sf")), n = prefs(); for (const k of ["theme", "accent", "corners", "size", "density", "motion", "feedTab"]) n[k] = f.get(k) ?? n[k]; n.fans = !!f.get("fans"); savePrefs(n); S.feedTab = n.feedTab; toast("Saved."); };
   $("#sreset").onclick = () => { savePrefs({...PREF_DEFAULT}); pgSettings(); toast("Back to defaults."); };
   $("#edlink") && ($("#edlink").onclick = () => { S.editAfter = true; });
 }
@@ -357,7 +542,7 @@ function pgArtist(slug) {
   app.innerHTML = `<section class="ahero"><div class="ahero-in">${a.image ? `<img class="pic" src="${esc(a.image)}" alt="${esc(a.name)}">` : `<div class="pic">${esc(initials(a.name))}</div>`}
       <div style="flex:1 1 280px;min-width:0"><div class="eyebrow">${esc(a.label || "VIVID Entertainment")}${a.group ? " · " + esc(a.group) : ""}</div><h1>${esc(a.name)}</h1>
       ${a.position ? `<div style="margin-top:8px;color:#F6E3EA;font-weight:600">${esc(a.position)}</div>` : ""}
-      <div class="acts">${sp.map(s => `<a class="btn silver" href="#/s/${esc(s.id)}">${esc(spaceName(s))} community</a>`).join("")}${S.me && S.me.artists.includes(a.slug) ? `<a class="btn line" href="#/write?as=${esc(a.slug)}">Post as ${esc(a.name)}</a>` : ""}</div></div></div></section>
+      <div class="acts">${sp.map(s => `<a class="btn silver" href="#/s/${esc(s.id)}">${esc(spaceName(s))} community</a>`).join("")}${S.me && S.me.artists.includes(a.slug) ? `<a class="btn line" href="#/write?as=${esc(a.slug)}">Post as ${esc(a.name)}</a>` : ""}${staffPinBtns("artist", a.slug)}</div></div></div></section>
     <div class="cols"><aside class="col-l"><div class="panel"><h2 class="h">Profile</h2><dl class="facts">
       ${[["Real name", a.real_name], ["Birthday", a.birthday], ["Faceclaim", a.faceclaim], ["Position", a.position], ["Fandom", a.fandom]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       ${a.notes ? `<p class="sub" style="margin:14px 0 0;font-size:14px">${md(a.notes)}</p>` : ""}</div></aside>
@@ -369,7 +554,7 @@ function pgSpace(id) {
   if (!s) { app.innerHTML = `<div class="panel empty"><b>Community not found</b><a href="#/artists">See all communities</a></div>`; return; }
   app.innerHTML = `<section class="ahero"><div class="ahero-in">${s.image ? `<img class="pic" src="${esc(s.image)}" alt="">` : `<div class="pic">${esc(initials(spaceName(s)))}</div>`}
       <div style="flex:1 1 280px;min-width:0"><div class="eyebrow">VIVID Entertainment · ${s.kind === "solo" ? "Soloist" : "Group"}</div><h1>${esc(spaceName(s))}</h1>
-      <div class="acts"><a class="btn silver" href="#/write?space=${esc(s.id)}">Write a post</a>${s.url ? `<a class="btn line" href="${esc(s.url)}" target="_blank" rel="noopener">Open in Discord</a>` : ""}</div></div></div></section>
+      <div class="acts"><a class="btn silver" href="#/write?space=${esc(s.id)}">Write a post</a>${s.url ? `<a class="btn line" href="${esc(s.url)}" target="_blank" rel="noopener">Open in Discord</a>` : ""}${staffPinBtns("space", s.id)}</div></div></div></section>
     <div class="col-m" style="max-width:760px;margin:0 auto"><div class="tabs"><button class="tab" data-t="artist">Artist</button><button class="tab" data-t="fan">Fans</button></div><div id="feed" style="display:flex;flex-direction:column;gap:14px"></div></div>`;
   const go = t => { $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === t)); feedInto($("#feed"), {space: s.id, kind: t}, t === "fan" ? "<b>No fan posts yet</b>Write the first one." : "<b>No artist posts yet</b>Posts from this Weverse thread on Discord will appear here."); };
   $$(".tab").forEach(b => b.onclick = () => go(b.dataset.t)); go("artist");
@@ -383,7 +568,7 @@ async function pgPost(id) {
   let r; try { r = await api("/post?id=" + encodeURIComponent(id)); } catch (e) { app.innerHTML = `<div class="panel empty"><b>Post not found</b>${esc(e.message)}</div>`; return; }
   const p = r.post;
   const opts = asOptions();
-  app.innerHTML = `<div class="col-m" style="max-width:760px;margin:0 auto"><a href="javascript:history.back()" class="sub" style="font-weight:700">‹ Back</a>${postCard(p, true)}
+  app.innerHTML = `<div class="col-m" style="max-width:760px;margin:0 auto"><a href="javascript:history.back()" class="sub" style="font-weight:700">‹ Back</a>${postCard(p, true)}${staffPinBtns("post", p.id)}
     <section class="panel"><h2 class="h">Comments</h2><div class="cmts" id="cmts">${r.comments.map(cmtHtml).join("") || `<p class="sub" id="nocmt">No comments yet.</p>`}</div>
     ${S.me ? `<form id="cf" style="margin-top:12px"><div class="row">${opts.length > 1 ? `<label class="sr" for="cas">Comment as</label><select class="inp" id="cas" style="width:auto">${opts.join("")}</select>` : ""}</div>
       <label class="sr" for="ct">Your comment</label><textarea class="inp" id="ct" maxlength="1000" placeholder="Write a comment" style="min-height:80px;margin-top:8px"></textarea>
@@ -404,7 +589,13 @@ function cmtHtml(c) {
 }
 function asOptions(sel = "") {
   if (!S.me) return [];
-  return [`<option value="">${esc(S.me.user.name)} (you, as a fan)</option>`, ...S.me.artists.map(s => { const a = artist(s); return `<option value="${esc(s)}"${s === sel ? " selected" : ""}>${esc(a ? a.name : s)}</option>`; })];
+  const o = (v, t) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(t)}</option>`;
+  const out = [];
+  if (S.me.staff) out.push(`<optgroup label="As the label">${o("@me", `${S.me.user.name} (${S.me.owner ? "Owner" : "Staff"})`)}${o("@vivid", "VIVID Entertainment (official)")}</optgroup>`);
+  if (S.me.artists.length) out.push(`<optgroup label="Your artists">${S.me.artists.map(s => o(s, (artist(s) || {name: s}).name)).join("")}</optgroup>`);
+  out.push(`<optgroup label="As a fan">${o("", `${S.me.user.name} (you)`)}${(S.me.fans || []).map(f => o("fan:" + f.id, f.name)).join("")}</optgroup>`);
+  if (S.me.npc && S.me.npc.length) out.push(`<optgroup label="Fan accounts (staff)">${S.me.npc.map(n => o("npc:" + n, n)).join("")}</optgroup>`);
+  return out;
 }
 function pgWrite(q) {
   if (!S.me) { app.innerHTML = `<div class="panel empty" style="max-width:560px;margin:0 auto"><b>Sign in to post</b>HUE uses your Discord account.<div style="margin-top:14px"><a class="btn" href="#/signin">Sign in with Discord</a></div></div>`; return; }
@@ -420,7 +611,9 @@ function pgWrite(q) {
     <div class="row" style="justify-content:space-between"><span class="note">It appears here straight away and in the Discord within a minute.</span><button class="btn" id="wgo">Post</button></div></form>`;
   if (!sp.length) { $("#wf").innerHTML = `<div class="empty"><b>Nowhere to post yet</b>Communities appear once Kairo syncs the Discord.</div>`; return; }
   const media = [];
-  const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release")); };
+  const upd = () => { const s = space($("#wsp").value); $("#wtf").hidden = !(s && (s.section === "notice" || s.section === "release"));
+    if (s && s.section === "notice" && S.me.staff && !$("#was").dataset.touched) $("#was").value = "@me"; };
+  $("#was").onchange = () => { $("#was").dataset.touched = 1; };
   $("#wsp").onchange = upd; upd();
   const thumbs = () => { $("#wth").innerHTML = media.map((u, i) => `<div><img src="${esc(u)}" alt="Picture ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove picture ${i + 1}">×</button></div>`).join(""); };
   $("#wth").onclick = e => { const b = e.target.closest("[data-i]"); if (b) { media.splice(+b.dataset.i, 1); thumbs(); } };
@@ -444,8 +637,21 @@ function pgMe() {
     <h2 class="h" style="margin-top:22px">Your artists</h2>
     ${S.me.artists.length ? `<div class="alist">${S.me.artists.map(s => { const a = artist(s) || {name: s}; return `<a href="#/a/${esc(s)}">${av(a.name, a.image)}<span><b>${esc(a.name)}</b><small>${esc(a.position || "")}</small></span></a>`; }).join("")}</div>`
       : `<p class="sub">You don't own a VIVID OC yet. Staff link OCs to their owners in the server; once one is yours, you can post as them here.</p>`}
+    <h2 class="h" style="margin-top:22px">Your fan accounts</h2><p class="sub">Extra fan names you can post and comment as, each with its own picture. Up to 6.</p>
+    <div id="fanlist" class="fanlist">${(S.me.fans || []).map(fanRow).join("")}</div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost sm" type="button" id="fanadd">+ Add a fan account</button><button class="btn sm" type="button" id="fansave">Save fan accounts</button></div>
     <div class="row" style="margin-top:22px"><a class="btn" href="#/write">Write a post</a><a class="btn ghost" href="#/settings">Settings</a><button class="btn ghost" id="so" type="button">Sign out</button></div></div>`;
+  const collect = () => $$(".fanrow").map(r => ({id: r.dataset.id, name: $("input[type=text]", r).value.trim(), avatar: r.dataset.av || ""}));
+  $("#fanadd").onclick = () => { if ($$(".fanrow").length >= 6) return toast("Up to 6 fan accounts."); $("#fanlist").insertAdjacentHTML("beforeend", fanRow({id: Math.random().toString(36).slice(2, 9), name: "", avatar: ""})); };
+  $("#fanlist").onclick = e => { const x = e.target.closest("[data-del]"); if (x) x.closest(".fanrow").remove(); };
+  $("#fanlist").onchange = async e => { const t = e.target; if (t.type !== "file") return; const r = t.closest(".fanrow");
+    try { const url = await uploadPic(t.files[0]); r.dataset.av = url; $(".fanav", r).innerHTML = `<img src="${esc(url)}" alt="">`; } catch (err) { toast(err.message); } };
+  $("#fansave").onclick = async () => { try { const r = await api("/fans", {method: "POST", body: JSON.stringify({fans: collect()})}); S.me.fans = r.fans; toast("Fan accounts saved."); pgMe(); } catch (err) { toast(err.message); } };
   $("#so").onclick = () => { localStorage.removeItem("hue-token"); S.tok = ""; S.me = null; whoBox(); location.hash = "#/"; };
+}
+function fanRow(f) {
+  return `<div class="fanrow" data-id="${esc(f.id)}" data-av="${esc(f.avatar || "")}"><label class="fanav" title="Change picture">${f.avatar ? `<img src="${esc(f.avatar)}" alt="">` : av(f.name || "?", "")}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+    <label class="sr" for="fn-${esc(f.id)}">Fan name</label><input class="inp" type="text" id="fn-${esc(f.id)}" maxlength="40" value="${esc(f.name)}" placeholder="e.g. wysteria_daily"><button type="button" class="lnk" data-del>Remove</button></div>`;
 }
 function pgSignin(q) {
   if (q.get("token")) { S.tok = q.get("token"); localStorage.setItem("hue-token", S.tok); history.replaceState(null, "", location.pathname + "#/"); return boot(); }
@@ -457,7 +663,9 @@ function pgSignin(q) {
     <p class="note" style="margin-top:14px">HUE only sees your Discord name and picture.</p></div>`;
 }
 function whoBox() {
-  const gear = `<a class="gear" href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></a>`;
+  let gear = `<a class="gear" href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></a>`;
+  const fresh = `<button class="gear" type="button" id="hardref" aria-label="Refresh HUE" title="Refresh (loads the newest version)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>`;
+  gear = fresh + gear;
   $("#who").innerHTML = S.me ? `${gear}<a class="btn sm" href="#/write">Post</a><a href="#/me" aria-label="Your profile">${av(S.me.user.name, S.me.user.avatar)}</a>` : gear + `<a class="btn" href="#/signin">Sign in<span class="long">&nbsp;with Discord</span></a>`;
 }
 // ---------------------------------------------------------------- router
@@ -495,4 +703,11 @@ async function boot() {
   whoBox(); route();
 }
 addEventListener("hashchange", route);
+// refresh button: pull the newest files past the browser cache, then reload
+document.addEventListener("click", async e => {
+  const b = e.target.closest("#hardref"); if (!b) return;
+  b.classList.add("spin");
+  await Promise.all(["./", "index.html", "app.js", "style.css", "data.json"].map(u => fetch(u, {cache: "reload"}).catch(() => {})));
+  location.reload();
+});
 boot();
