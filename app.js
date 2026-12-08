@@ -285,7 +285,7 @@ function pgMe() {
 function pgSignin(q) {
   if (q.get("token")) { S.tok = q.get("token"); localStorage.setItem("hue-token", S.tok); history.replaceState(null, "", location.pathname + "#/"); return boot(); }
   app.innerHTML = `<div class="panel" style="max-width:520px;margin:30px auto;text-align:center;padding:34px 24px">
-    <div class="lock" style="justify-content:center"><span class="lock-hue">HUE</span><span class="lock-by">by VIVID</span></div>
+    <div class="lock" style="justify-content:center"><span class="sw" aria-hidden="true"><i></i><i></i><i></i></span><span class="lock-hue">hue</span><span class="lock-by">by VIVID</span></div>
     <p style="margin:16px 0 0">Sign in with the Discord account you use in the VIVID server. Then you can like, comment and post as your OCs.</p>
     ${q.get("failed") ? `<p class="err">Discord didn't finish signing you in. Try again.</p>` : ""}
     <a class="btn" style="margin-top:20px" href="${esc(S.D.api.replace(/\/$/, ""))}/login">Sign in with Discord</a>
