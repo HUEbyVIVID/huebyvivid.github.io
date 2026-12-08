@@ -286,9 +286,9 @@ async function sideCol(el) {
 
 // ---------------------------------------------------------------- pages
 // ---------------------------------------------------------------- site config (staff edit it in the site editor; everyone loads it from the Worker)
-const SECTIONS = {hero: "Banners", live: "Live bar", glance: "At a glance", featured: "Featured", releases: "Release wall", lineup: "Artist lineup", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
+const SECTIONS = {hero: "Banners", live: "Live bar", glance: "At a glance", social: "Social media", featured: "Featured", releases: "Release wall", lineup: "Artist lineup", comms: "Communities", latest: "Latest from artists", relnot: "Releases and notices", people: "At VIVID"};
 const CUSTOM_TYPES = {text: "Text block", image: "Picture banner", links: "Buttons and links", picks: "Picked items"};
-const TITLES = {glance: "Today on HUE", releases: "Releases", lineup: "The lineup", featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
+const TITLES = {glance: "Today on HUE", social: "On social", releases: "Releases", lineup: "The lineup", featured: "Featured", comms: "Communities", latest: "Latest from artists", relnot: "Releases|Notices", people: "At VIVID"};
 const NAV = [["home", "Home", "#/"], ["feed", "Feed", "#/feed"], ["artists", "Artists", "#/artists"], ["releases", "Releases", "#/releases"], ["social", "Social", "#/social"], ["notices", "Notices", "#/notices"], ["live", "Live", "#/live"]];
 const FONTS = {serif: ["Libre Caslon Text", "Playfair Display", "DM Serif Display", "Fraunces", "Bodoni Moda", "Cormorant Garamond", "Noto Serif KR"],
   sans: ["Manrope", "Inter", "Outfit", "Sora", "Space Grotesk", "Plus Jakarta Sans", "Noto Sans KR"]};
@@ -301,7 +301,7 @@ const SITE_DEFAULT = {v: 2,
   bar: {on: false, text: "", link: ""},
   eng: {auto: true, follow: true, artist: "solid", fan: "", official: "popular"},
   banner: {interval: 6, height: "m", slides: [{id: "s1", kind: "notice", on: true}, {id: "s2", kind: "release", on: true}, {id: "s3", kind: "welcome", on: true}]},
-  sections: ["hero", "live", "glance", "featured", "releases", "lineup", "comms", "latest", "relnot", "people"].map(id => ({id, on: !["latest", "relnot", "people"].includes(id), size: "m"})),
+  sections: ["hero", "live", "glance", "social", "featured", "releases", "lineup", "comms", "latest", "relnot", "people"].map(id => ({id, on: !["latest", "relnot", "people"].includes(id), size: "m"})),
   featured: []};
 const clone = o => JSON.parse(JSON.stringify(o));
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -319,7 +319,7 @@ function siteCfg(src) {
   Object.assign(c.look, s.look || {}); c.look.light = {...SITE_DEFAULT.look.light, ...((s.look || {}).light || {})}; c.look.dark = {...SITE_DEFAULT.look.dark, ...((s.look || {}).dark || {})};
   if (Array.isArray(s.nav)) c.nav = [...s.nav.filter(n => NAV.some(x => x[0] === n.id)), ...c.nav.filter(d => !s.nav.some(n => n.id === d.id))];
   if (Array.isArray(s.sections)) { const L = s.sections.filter(x => SECTIONS[x.id] || CUSTOM_TYPES[x.type]);
-    for (const d of c.sections) if (!L.some(x => x.id === d.id)) { const at = {glance: "live", releases: "featured", lineup: "releases"}[d.id], i = at ? L.findIndex(x => x.id === at) : -1;
+    for (const d of c.sections) if (!L.some(x => x.id === d.id)) { const at = {glance: "live", social: "glance", releases: "featured", lineup: "releases"}[d.id], i = at ? L.findIndex(x => x.id === at) : -1;
       if (i >= 0) L.splice(i + 1, 0, d); else L.push(d); }
     c.sections = L; }
   if (Array.isArray(s.featured)) c.featured = s.featured;
@@ -423,9 +423,9 @@ function bindBanner() {
 // ---------------------------------------------------------------- home
 async function pgHome() {
   const c = siteCfg(), pinIds = [...c.featured.filter(f => f.kind === "post").map(f => f.ref), ...c.banner.slides.filter(x => x.kind === "post").map(x => x.ref)];
-  const [n, wv, rel, live, tr, ...pins] = await Promise.all([api("/feed?section=notice&limit=4").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=8").catch(() => ({posts: []})),
-    api("/feed?section=release&limit=8").catch(() => ({posts: []})), api("/live").catch(() => ({live: null})), api("/trending").catch(() => ({posts: [], tags: []})), ...[...new Set(pinIds)].map(id => api("/post?id=" + encodeURIComponent(id)).then(r => r.post).catch(() => null))]);
-  S.home = {n, wv, rel, live, tr, pins: Object.fromEntries(pins.filter(Boolean).map(p => [p.id, p]))};
+  const [n, wv, rel, live, tr, sns, ...pins] = await Promise.all([api("/feed?section=notice&limit=4").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=8").catch(() => ({posts: []})),
+    api("/feed?section=release&limit=8").catch(() => ({posts: []})), api("/live").catch(() => ({live: null})), api("/trending").catch(() => ({posts: [], tags: []})), api("/feed?section=sns&limit=10").catch(() => ({posts: []})), ...[...new Set(pinIds)].map(id => api("/post?id=" + encodeURIComponent(id)).then(r => r.post).catch(() => null))]);
+  S.home = {n, wv, rel, live, tr, sns, pins: Object.fromEntries(pins.filter(Boolean).map(p => [p.id, p]))};
   if (S.editAfter && S.me && S.me.staff) { S.editAfter = false; startEditing(); return; }
   renderHome();
 }
@@ -455,6 +455,11 @@ const BUILD = {
         <div class="gl-box gl-feed"><h3>From the artists <a href="#/feed">Open the feed</a></h3>${posts}</div>
         <div class="gl-col">${me}${trend ? `<div class="gl-box"><h3>Trending <a href="#/social">Social</a></h3>${trend}${(tr.tags || []).length ? `<div class="gl-tags">${tr.tags.slice(0, 5).map(t => `<span>${esc(t.tag)}</span>`).join("")}</div>` : ""}</div>` : ""}</div>
       </div>`; },
+  // the newest posts from Instagram, X, TikTok and YouTube as a strip of tiles
+  social(x) { const ps = (S.home.sns || {posts: []}).posts; if (!ps.length) return S.editing ? head(x.title || TITLES.social) + `<div class="panel empty">Social posts appear here.</div>` : "";
+    return head(x.title || TITLES.social, "#/social", "Open Social") + `<div class="so-row">${ps.slice(0, 10).map(p => { const sp = space(p.space) || {}, pl = sp.platform || "", a = p.artist && artist(p.artist), name = a ? a.name : p.author, m = (p.media || [])[0], vid = m && /\.(mp4|webm|mov)(\?|$)/i.test(m);
+      return `<a class="so pl-${esc(pl)}" href="#/p/${esc(p.id)}"><span class="so-m${m ? "" : " txt"}"${m && !vid ? ` style="background-image:url('${esc(m)}')"` : ""}>${vid ? `<video src="${esc(m)}" muted playsinline preload="metadata"></video>` : ""}${m ? "" : `<em>${esc(plain(p.text || "").slice(0, 140))}</em>`}<i class="so-pl">${esc(PLAT[pl] || "Social")}</i>${(p.media || []).length > 1 ? `<i class="so-n">1/${p.media.length}</i>` : ""}</span>
+        <span class="so-by">${av(name, p.avatar || (a && a.image) || "")}<span><b>${esc(name)}</b><small>${ago(p.ts)} · ♡ ${nfmt(p.likes || 0)}</small></span></span>${m && p.text ? `<span class="so-tx">${esc(plain(p.text).slice(0, 90))}</span>` : ""}</a>`; }).join("")}</div>`; },
   // releases as a wall of covers, newest first and big
   releases(x) { const ps = S.home.rel.posts; if (!ps.length) return S.editing ? head(x.title || TITLES.releases) + `<div class="panel empty">Teasers, debuts and comebacks appear here.</div>` : "";
     const [a, ...rest] = ps;
