@@ -451,7 +451,7 @@ const ED_TABS = [["banner", "Banners"], ["home", "Home sections"], ["featured", 
 function edTabHtml(t, d) {
   if (t === "banner") return `<p class="note">These swipe across the top of Home. Pick what each one shows: your own text and picture, or something live from HUE. Text you type overrides what's pulled in automatically.</p>
     <div class="g2">${fld("Change every (seconds)", "banner.interval", d.banner.interval, {type: "range", min: 3, max: 15, step: 1, show: v => v + "s"})}${fld("Height", "banner.height", d.banner.height, {type: "select", opts: [["s", "Short"], ["m", "Medium"], ["l", "Tall"], ["xl", "Full screen"]]})}</div>
-    ${d.banner.slides.map((x, i) => `<fieldset class="slide-ed${x.on === false ? " off" : ""}"><legend>Banner ${i + 1}${x.on === false ? " (hidden)" : ""}</legend><div class="bn-prev" data-pv="${i}" aria-label="Preview of banner ${i + 1}"></div>
+    ${d.banner.slides.map((x, i) => `<fieldset class="slide-ed${x.on === false ? " off" : ""}"><legend>Banner ${i + 1}${x.on === false ? " (hidden)" : ""}</legend><div class="pv-tabs" role="group" aria-label="Preview size"><button type="button" data-pvm="web" aria-pressed="${(S.pvMode || "web") === "web"}">Web</button><button type="button" data-pvm="mobile" aria-pressed="${S.pvMode === "mobile"}">Mobile</button></div><div class="bn-prev${S.pvMode === "mobile" ? " mob" : ""}" data-pv="${i}" aria-label="Preview of banner ${i + 1}"></div>
       <div class="row ed-mini"><button type="button" data-sl="up" data-i="${i}"${i ? "" : " disabled"} aria-label="Move up">↑</button><button type="button" data-sl="down" data-i="${i}"${i < d.banner.slides.length - 1 ? "" : " disabled"} aria-label="Move down">↓</button><button type="button" data-sl="toggle" data-i="${i}">${x.on === false ? "Show" : "Hide"}</button><button type="button" data-sl="del" data-i="${i}">Delete</button></div>
       <div class="g2">${fld("Shows", `banner.slides.${i}.kind`, x.kind, {type: "select", opts: KIND_OPTS})}${["artist", "space"].includes(x.kind) ? fld("Which one", `banner.slides.${i}.ref`, x.ref, {type: "select", opts: [["", "Pick…"], ...pickOpts(x.kind)]}) : x.kind === "post" ? fld("Post link or ID", `banner.slides.${i}.ref`, x.ref, {ph: "Use “Put in the banner” on a post"}) : "<span></span>"}</div>
       ${fld("Small line above the headline", `banner.slides.${i}.eyebrow`, x.eyebrow, {max: 80, ph: x.kind === "custom" ? "" : "Leave empty to use the automatic one"})}
@@ -520,9 +520,27 @@ function openEditor(focus) {
     el.querySelector(".drawer-body").scrollTop = keep;
     requestAnimationFrame(() => prevs());
   };
-  const PW = 1200, prevs = () => $$(".bn-prev", el).forEach(box => { const i = +box.dataset.pv, x = d.banner.slides[i]; if (!x) return;
-    box.innerHTML = `<div class="bn-prev-in" style="width:${PW}px">${bannerHtml({banner: {...d.banner, slides: [{...x, on: true}]}}) || ""}</div>`;
-    const k = box.clientWidth / PW, inn = box.firstElementChild; inn.style.transform = `scale(${k})`; box.style.height = Math.round(inn.offsetHeight * k) + "px"; });
+  // previews: Web is a 1920px-wide screen with dashed outlines of what laptops and phones see; Mobile is the phone layout
+  const BH = {s: 240, m: 360, l: 480, xl: 720}, imgSize = {};
+  const region = (x, iw, ih, W, H, Wd, Hd) => {           // the part of the picture a W×H banner shows, drawn on the Wd×Hd preview
+    const px = (+x.posX >= 0 ? +x.posX : 50) / 100, py = (+x.posY >= 0 ? +x.posY : 50) / 100, z = Math.max(1, Math.min(3, +x.zoom || 1));
+    const vis = (W, H) => { const sc = Math.max(W / iw, H / ih), ox = (W - iw * sc) * px, oy = (H - ih * sc) * py, Ox = px * W, Oy = py * H;
+      return {sc, ox, oy, Ox, Oy, x0: (Ox - Ox / z - ox) / sc, x1: (Ox + (W - Ox) / z - ox) / sc, y0: (Oy - Oy / z - oy) / sc, y1: (Oy + (H - Oy) / z - oy) / sc}; };
+    const a = vis(W, H), b = vis(Wd, Hd), to = (u, v) => [b.Ox + z * (u * b.sc + b.ox - b.Ox), b.Oy + z * (v * b.sc + b.oy - b.Oy)];
+    const [l, t] = to(a.x0, a.y0), [r, bt] = to(a.x1, a.y1);
+    return {l: Math.max(0, l), t: Math.max(0, t), w: Math.min(Wd, r) - Math.max(0, l), h: Math.min(Hd, bt) - Math.max(0, t)};
+  };
+  const prevs = () => $$(".bn-prev", el).forEach(box => { const i = +box.dataset.pv, x = d.banner.slides[i]; if (!x) return;
+    const mob = box.classList.contains("mob"), PW = mob ? 390 : 1920, Hd = mob ? 300 : BH[d.banner.height] || 360;
+    box.innerHTML = `<div class="bn-prev-in${mob ? " bn-mob" : ""}" style="width:${PW}px;--bh:${Hd}px">${bannerHtml({banner: {...d.banner, slides: [{...x, on: true}]}}) || ""}${mob ? "" : `<div class="pv-box" data-b="laptop"><span>Laptop</span></div><div class="pv-box" data-b="phone"><span>Phone</span></div>`}</div>`;
+    const k = box.clientWidth / PW, inn = box.firstElementChild; inn.style.transform = `scale(${k})`; box.style.height = Math.round(Hd * k) + "px";
+    if (mob) return;
+    const place = (name, rc) => { const b = inn.querySelector(`[data-b="${name}"]`); Object.assign(b.style, {left: rc.l + "px", top: rc.t + "px", width: rc.w + "px", height: rc.h + "px"}); b.querySelector("span").style.fontSize = Math.round(13 / k) + "px"; b.style.borderWidth = Math.max(2, 1.6 / k) + "px"; };
+    const centred = w => ({l: (PW - w) / 2, t: 0, w, h: Hd});
+    const draw = (iw, ih) => { place("laptop", iw ? region(x, iw, ih, 1366, Hd, PW, Hd) : centred(1366)); place("phone", iw ? region(x, iw, ih, 390, 300, PW, Hd) : centred(390)); };
+    if (!x.img) return draw(0, 0);
+    if (imgSize[x.img]) return draw(...imgSize[x.img]);
+    draw(0, 0); const im = new Image(); im.onload = () => { imgSize[x.img] = [im.naturalWidth, im.naturalHeight]; if (box.isConnected) draw(im.naturalWidth, im.naturalHeight); }; im.src = x.img; });
   const refresh = () => { clearTimeout(openEditor.t); openEditor.t = setTimeout(() => {      // redraw the page behind without disturbing typing
     const body = el.querySelector(".drawer-body"), top = body ? body.scrollTop : 0, f = document.activeElement, inEl = f && el.contains(f);
     const s0 = inEl && "selectionStart" in f ? [f.selectionStart, f.selectionEnd] : null, path = inEl ? f.dataset.path : null;
@@ -557,6 +575,7 @@ function openEditor(focus) {
     if (e.target === el || e.target.id === "dx") { el.remove(); renderHome(); return; }
     if (e.target.id === "dsave") return saveSite(e);
     const tb = e.target.closest("[data-tab]"); if (tb) { S.edTab = tb.dataset.tab; paint(); return; }
+    const pm = e.target.closest("[data-pvm]"); if (pm) { S.pvMode = pm.dataset.pvm; $$("[data-pvm]", el).forEach(b => b.setAttribute("aria-pressed", b.dataset.pvm === S.pvMode)); $$(".bn-prev", el).forEach(b => b.classList.toggle("mob", S.pvMode === "mobile")); prevs(); return; }
     const ea = e.target.closest("[data-engall]"); if (ea) { if (ea.dataset.engall === "clearall" && !confirm("Remove the made-up numbers and comments from every post?")) return;
       ea.disabled = true; api("/eng", {method: "POST", body: JSON.stringify({action: ea.dataset.engall})}).then(r => toast(`Done: ${r.n} posts.`)).catch(err => toast(err.message)).finally(() => ea.disabled = false); return; }
     const cl = e.target.closest("[data-clear]"); if (cl) { setP(d, cl.dataset.clear, ""); paint(); refresh(); return; }
