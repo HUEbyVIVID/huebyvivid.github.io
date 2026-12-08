@@ -128,13 +128,41 @@ async function sideCol(el) {
 
 // ---------------------------------------------------------------- pages
 async function pgHome() {
-  const n = await api("/feed?section=notice&limit=1").catch(() => ({posts: []})), top = n.posts[0];
-  app.innerHTML = `<section class="hero"><div class="hero-in"><div class="hero-txt">
-      <div class="eyebrow">${top ? `From the label · ${esc(top.author)}` : "VIVID Entertainment"}</div>
-      <h1>${esc(top ? (top.title || (top.text || "").split("\n")[0].replace(/[*_|>#]/g, "").slice(0, 70)) : "Live in colour.")}</h1>
-      <p>${top ? esc((top.text || "").replace(/[*_|>#]/g, "").split("\n").slice(top.title ? 0 : 1).join(" ").slice(0, 180)) : "Posts, lives, releases and notices from VIVID's artists, straight from the server."}</p>
-      <div class="acts">${top ? `<a class="btn silver" href="#/p/${esc(top.id)}">Read the notice</a>` : `<a class="btn silver" href="#/artists">Meet the artists</a>`}${S.D.discord ? `<a class="btn line" href="${esc(S.D.discord)}" target="_blank" rel="noopener">Join the Discord</a>` : ""}</div></div>
-      <img class="hero-img" src="vivid-ent.jpg" alt="VIVID Entertainment"></div></section>
+  const [n, wv, rel, live] = await Promise.all([api("/feed?section=notice&limit=3").catch(() => ({posts: []})), api("/feed?section=weverse&kind=artist&limit=6").catch(() => ({posts: []})),
+    api("/feed?section=release&limit=6").catch(() => ({posts: []})), api("/live").catch(() => ({live: null}))]);
+  const top = n.posts[0], comms = (S.D.spaces || []).filter(s => s.section === "weverse"), people = [...artistsOnly(), ...staffOnly()];
+  const firstLine = p => (p.title || (p.text || "").split("\n").find(l => l.trim()) || "").replace(/[*_|>#`]/g, "").replace(/<a?:\w+:\d+>/g, "").trim();
+  const slides = [
+    top && {eyebrow: `From the label · ${top.author}`, title: firstLine(top).slice(0, 70), text: (top.text || "").replace(/[*_|>#`]/g, "").replace(/<a?:\w+:\d+>/g, "").split("\n").filter(Boolean).slice(top.title ? 0 : 1).join(" ").slice(0, 170), href: `#/p/${top.id}`, cta: "Read the notice", img: top.media[0]},
+    rel.posts[0] && {eyebrow: "New release", title: firstLine(rel.posts[0]).slice(0, 70), text: rel.posts[0].author, href: `#/p/${rel.posts[0].id}`, cta: "See the release", img: rel.posts[0].media[0]},
+    {eyebrow: "Welcome to HUE", title: "Live in colour.", text: "Posts, lives, releases and notices from VIVID's artists, straight from the server. Sign in with Discord to join in.", href: S.me ? "#/feed" : "#/signin", cta: S.me ? "Open your feed" : "Sign in with Discord"},
+  ].filter(Boolean);
+  app.innerHTML = `<section class="hero hh"><div class="hero-in">
+      <div class="hh-slides" id="hhs">${slides.map((x, i) => `<div class="hh-slide${i ? "" : " on"}" ${i ? 'aria-hidden="true"' : ""}><div class="hero-txt"><div class="eyebrow">${esc(x.eyebrow)}</div><h1>${esc(x.title)}</h1>${x.text ? `<p>${esc(x.text)}</p>` : ""}
+        <div class="acts"><a class="btn silver" href="${esc(x.href)}">${esc(x.cta)}</a>${i === 0 && S.D.discord ? `<a class="btn line" href="${esc(S.D.discord)}" target="_blank" rel="noopener">Join the Discord</a>` : ""}</div></div></div>`).join("")}</div>
+      <img class="hero-img" src="${esc(slides[0].img || "vivid-ent.jpg")}" alt="" id="hhi">
+      ${slides.length > 1 ? `<div class="hh-dots" role="tablist" aria-label="Featured">${slides.map((x, i) => `<button type="button" role="tab" aria-label="${esc(x.eyebrow)}" aria-selected="${!i}" data-i="${i}"></button>`).join("")}</div>` : ""}</div></section>
+    ${live.live ? `<a class="livebar" href="#/live"><i class="dot"></i><b>${esc((artist(live.live.artist) || {}).name || live.live.author)} is live</b><span>${esc((live.live.text || "").slice(0, 80))}</span><em>Join</em></a>` : ""}
+    <section class="hsec"><div class="hsec-h"><h2 class="h">Communities</h2><a href="#/artists">See all</a></div>
+      ${comms.length ? `<div class="hrow">${comms.map(s => `<a class="comm" href="#/s/${esc(s.id)}"><span class="comm-ph">${s.image ? `<img src="${esc(s.image)}" alt="">` : esc(initials(spaceName(s)))}</span><b>${esc(spaceName(s))}</b><small>${s.kind === "solo" ? "Soloist" : "Group"}</small></a>`).join("")}</div>`
+        : `<div class="panel empty"><b>No communities yet</b>Each group and soloist gets one when their [WEVERSE] thread opens in the server.</div>`}</section>
+    <section class="hsec"><div class="hsec-h"><h2 class="h">Latest from artists</h2><a href="#/feed">Open the feed</a></div>
+      ${wv.posts.length ? `<div class="hrow">${wv.posts.map(p => { const a = artist(p.artist) || {name: p.author}; return `<a class="mini" href="#/p/${esc(p.id)}">${p.media[0] ? `<span class="mini-ph" style="background-image:url('${esc(p.media[0])}')"></span>` : ""}<span class="mini-hd">${av(a.name, p.avatar || a.image)}<span><b>${esc(a.name)}</b><small>${ago(p.ts)}</small></span></span><span class="mini-tx">${esc(firstLine({text: (p.text || "").replace(/^\*[\d.]+\*\n/, "")}).slice(0, 140))}</span><span class="mini-ft">♡ ${p.likes} · ${p.comments} comments</span></a>`; }).join("")}</div>`
+        : `<div class="panel empty"><b>Nothing yet</b>Artist posts from the Weverse threads show up here.</div>`}</section>
+    <div class="hgrid"><section class="hsec"><div class="hsec-h"><h2 class="h">Releases</h2><a href="#/releases">All releases</a></div>
+        <div class="panel"><div class="upc">${rel.posts.length ? rel.posts.slice(0, 5).map(p => `<a href="#/p/${esc(p.id)}"><i${p.media[0] ? ` style="background-image:url('${esc(p.media[0])}')"` : ""}></i><span><b>${esc(firstLine(p).slice(0, 60) || "New release")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Teasers, debuts and comebacks appear here.</span>`}</div></div></section>
+      <section class="hsec"><div class="hsec-h"><h2 class="h">Notices</h2><a href="#/notices">All notices</a></div>
+        <div class="panel"><div class="upc">${n.posts.length ? n.posts.map(p => `<a href="#/p/${esc(p.id)}"><i class="ntc"></i><span><b>${esc(firstLine(p).slice(0, 60) || "Notice")}</b><small>${esc(p.author)} · ${ago(p.ts)}</small></span></a>`).join("") : `<span class="sub">Nothing from the label yet.</span>`}</div></div></section></div>
+    ${people.length ? `<section class="hsec"><div class="hsec-h"><h2 class="h">At VIVID</h2><a href="#/artists">Everyone</a></div><div class="hrow ppl">${people.map(a => `<a class="story" href="#/a/${esc(a.slug)}"><span class="ring">${av(a.name, a.image)}</span><span>${esc(a.name)}</span></a>`).join("")}</div></section>` : ""}`;
+  const sl = $$(".hh-slide"), dots = $$(".hh-dots button");
+  let cur = 0;
+  const show = i => { cur = i; sl.forEach((x, k) => { x.classList.toggle("on", k === i); x.setAttribute("aria-hidden", k !== i); }); dots.forEach((d, k) => d.setAttribute("aria-selected", k === i)); $("#hhi").src = slides[i].img || "vivid-ent.jpg"; };
+  dots.forEach(d => d.onclick = () => { show(+d.dataset.i); clearInterval(pgHome.t); });
+  clearInterval(pgHome.t);
+  if (sl.length > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) pgHome.t = setInterval(() => { if (!document.contains(sl[0])) return clearInterval(pgHome.t); show((cur + 1) % sl.length); }, 7000);
+}
+async function pgFeed() {
+  app.innerHTML = `<h1 class="sr">Feed</h1>
     <div class="cols"><aside class="col-l">${artistsCol()}</aside>
       <section class="col-m">${stories()}
         <a class="panel compose" href="#/write">${S.me ? av(S.me.user.name, S.me.user.avatar) : av("You", "")}<span class="fake">Post to an artist's community, or post as your OC</span></a>
@@ -268,11 +296,12 @@ function whoBox() {
 // ---------------------------------------------------------------- router
 async function route() {
   const [path, qs] = location.hash.replace(/^#/, "").split("?"), q = new URLSearchParams(qs || ""), seg = (path || "/").split("/").filter(Boolean);
-  const nav = {"": "home", artists: "artists", a: "artists", s: "artists", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me"}[seg[0] || ""] || "";
+  const nav = {"": "home", feed: "feed", artists: "artists", a: "artists", s: "artists", releases: "releases", notices: "notices", live: "live", write: "write", me: "me", signin: "me"}[seg[0] || ""] || "";
   $$("[data-nav]").forEach(a => a.classList.toggle("on", a.dataset.nav === nav));
   window.scrollTo(0, 0);
   try {
     if (!seg.length) await pgHome();
+    else if (seg[0] === "feed") await pgFeed();
     else if (seg[0] === "artists") pgArtists();
     else if (seg[0] === "a") pgArtist(decodeURIComponent(seg[1] || ""));
     else if (seg[0] === "s") pgSpace(decodeURIComponent(seg[1] || ""));
